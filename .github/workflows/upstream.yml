@@ -51,33 +51,35 @@ jobs:
           NEW: ${{ steps.fetch.outputs.new }}
         run: |
           set -uo pipefail
+          BODY="${RUNNER_TEMP:-/tmp}/upstream-pr-body.md"
+          LOG="${RUNNER_TEMP:-/tmp}/upstream-merge.log"
           base=$(git merge-base origin/main "$NEW")
-          python3 .github/scripts/stack.py report "$base" "$NEW" > body.md
+          python3 .github/scripts/stack.py report "$base" "$NEW" > "$BODY"
           {
             echo
             echo "### 试合并后的检查"
-          } >> body.md
+          } >> "$BODY"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git merge --no-ff -m "试合并" "$NEW" > merge.log 2>&1; then
+          if git merge --no-ff -m "试合并" "$NEW" > "$LOG" 2>&1; then
             for step in "边界:python3 .github/scripts/stack.py check" \
                         "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
                         "规则同步脚本:python3 .github/scripts/test_sync.py"; do
               label=${step%%:*}
               if output=$(${step#*:} 2>&1); then
-                echo "- $label：通过" >> body.md
+                echo "- ${label}：通过" >> "$BODY"
               else
-                printf -- '- %s：**未通过**\n\n```\n%s\n```\n' "$label" "$output" >> body.md
+                printf -- '- %s：**未通过**\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
               fi
             done
           else
-            printf -- '**合并有冲突，需要人工处理**\n\n```\n%s\n```\n' "$(cat merge.log)" >> body.md
+            printf -- '**合并有冲突，需要人工处理**\n\n```\n%s\n```\n' "$(cat "$LOG")" >> "$BODY"
           fi
           {
             echo
             echo "合入方式用 Create a merge commit。做法见 [UPSTREAM.md](../blob/main/.github/UPSTREAM.md)。"
-          } >> body.md
-          cat body.md
+          } >> "$BODY"
+          cat "$BODY"
 
       - name: 开或更新 PR
         if: steps.fetch.outputs.pending == 'true'
@@ -85,10 +87,11 @@ jobs:
           NEW: ${{ steps.fetch.outputs.new }}
         run: |
           set -euo pipefail
+          BODY="${RUNNER_TEMP:-/tmp}/upstream-pr-body.md"
           title="上游更新：$(git log -1 --format=%cs "$NEW") ${NEW:0:7}"
           number=$(gh pr list --base main --head pstack --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
-            gh pr edit "$number" --title "$title" --body-file body.md
+            gh pr edit "$number" --title "$title" --body-file "$BODY"
           else
-            gh pr create --base main --head pstack --title "$title" --body-file body.md
+            gh pr create --base main --head pstack --title "$title" --body-file "$BODY"
           fi
