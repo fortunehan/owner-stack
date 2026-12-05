@@ -47,19 +47,13 @@ gh pr create --repo <本仓库> --base main --head pstack
 
 | 上游文件 | 我们的落点 | 取了什么 |
 | --- | --- | --- |
-| `skills/principle-subtract-before-you-add/SKILL.md` | `core.md` 执行“先删后建”；`paseo-owner/SKILL.md` 成形第 3 步 | 先移除再改造的顺序 |
-| `skills/poteto-mode/playbooks/refactoring.md` | `core.md` 验证“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化 | 动结构前先录行为基线、改完用同一份记录比对；先删再改后收尾的提交顺序；读者负担没降就回退 |
-| `skills/principle-test-behavior-not-implementation/SKILL.md` | `core.md` 验证“测试断言使用者能观察到的行为”；`paseo-owner/brief.md` 评审单要判断第 2 条 | 两个假想改动：改坏行为应变红，只改内部应保持通过 |
-| `skills/principle-explain-the-number/SKILL.md` | `core.md` 验证“报告量出来的数字” | 数字带次数、波动和量法 |
-| `skills/principle-minimize-reader-load/SKILL.md` | `paseo-owner/brief.md` 类型表“行为不变”行 | 以少掉的层、分支或要记的状态作为重构是否保留的判据 |
-| `skills/poteto-mode/playbooks/bug-fix.md` | `paseo-owner/brief.md` 类型表“修 bug”行 | 同一入口复现在先；失败用例先于修复进入历史 |
-| `skills/poteto-mode/playbooks/hillclimb.md` | `paseo-owner/brief.md` 类型表“用时或指标”行 | 固定量法与基线；一次只改一处；没越过波动就回退 |
+| `skills/principle-subtract-before-you-add/SKILL.md` | `paseo-owner/SKILL.md` 成形第 3 步 | 删除排在改造之前 |
+| `skills/poteto-mode/playbooks/refactoring.md` | `core.md`“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化 | 动结构前先录行为基线、改完用同一份记录比对 |
+| `skills/principle-explain-the-number/SKILL.md` | `core.md`“报告量出来的数字” | 数字带次数、波动和量法 |
+| `skills/poteto-mode/playbooks/bug-fix.md` | `paseo-owner/brief.md` 类型表“修 bug”行 | 派单给出复现原始失败的入口与步骤 |
+| `skills/poteto-mode/playbooks/hillclimb.md` | `paseo-owner/brief.md` 类型表“用时或指标”行 | 固定量法、基线值与目标值 |
 | `skills/figure-it-out/SKILL.md` | `paseo-owner/SKILL.md` 成形第 1、3 步；`charter.md` 验收场景 | 完成标准写成可判定的前后数字；先有基线；风险最大的未知项排最前 |
 | `skills/interrogate/SKILL.md` | `paseo-owner/brief.md` 评审单回复 | 只认跑出来的发现，附命令与输出 |
-| `skills/arena/SKILL.md` | `paseo-owner/SKILL.md` 选 agent | 评审者与实现者用不同厂商的模型 |
-| `skills/how/SKILL.md` | `paseo-owner/SKILL.md` 成形第 2 步（按名字引用） | 技能改名或删除时改这一句 |
-| `skills/why/SKILL.md` | `paseo-owner/SKILL.md` 成形第 2 步（按名字引用） | 技能改名或删除时改这一句 |
-| `skills/blast-radius/SKILL.md` | `paseo-owner/SKILL.md` 成形第 2 步（按名字引用） | 技能改名或删除时改这一句；结论落在一条跑出来的事实上 |
 | `skills/poteto-mode/SKILL.md` | 无（原则与步骤表的总目录） | 有改动时看新增的原则、步骤表或与我们相反的规定 |
 
 从上游新取用一条做法时，在表里加一行。

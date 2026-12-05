@@ -6,6 +6,7 @@
   sync.py check   只比对不写入，有不一致时退出码 1。
 
 只处理本机已安装的 agent。标记段以外的内容不动。
+有 ~/.agents/rules/personal.md 时，它的内容接在 core.md 之后一起写入：个人的习惯放那里，不进仓库。
 任何一个文件的标记不成对时，所有文件都不写，退出码 2。
 """
 from __future__ import annotations
@@ -70,6 +71,9 @@ def main() -> int:
         return 2
     write = not args
     core = CORE.read_text(encoding="utf-8")
+    personal = Path.home() / ".agents/rules/personal.md"
+    if personal.exists():
+        core = core.rstrip("\n") + "\n\n" + personal.read_text(encoding="utf-8")
 
     plan = []
     for name, home, path in targets():
