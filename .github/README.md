@@ -27,8 +27,9 @@ npx skills update                         # 以后更新
 
 ### 装共用约定
 
-共用约定是一份在任何仓库都成立的工作方式和证据标准，例如修 bug 先复现、行为不变的改动先录基线。
-它是可选的，带有明确的主张，装之前先读一遍[正文](../skills/setup-owner-stack/core.md)。
+共用约定是执行者一侧的默认做法，共十条：授权范围内自己定、越界才停下，交付时给出可核对的证据。
+`paseo-owner` 的派单默认执行者已经读到它，所以派单里不再复述。
+它是可选的，装之前先读一遍[正文](../skills/setup-owner-stack/core.md)。
 
 装好 `setup-owner-stack` 技能后，在任意一家 agent 里输入：
 
@@ -38,6 +39,8 @@ npx skills update                         # 以后更新
 
 它先备份，再把约定写进各家全局规则文件开头的一个标记段里，文件里原有的内容不动。
 以后 `setup-owner-stack` 技能有更新时，更新后再输入一次。
+
+个人的习惯想让各家 agent 都遵守的，写在 `~/.agents/rules/personal.md`，它会接在共用约定之后一起写入。
 
 ## 本地开发
 

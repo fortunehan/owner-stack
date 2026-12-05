@@ -30,6 +30,7 @@ Claude Code、Codex、Pi、Gemini CLI 与 Antigravity 的全局规则文件，�
 约定的唯一出处是本目录的 `core.md`。
 标记段里的内容每次同步都会被覆盖，不在规则文件里直接改。
 只属于某一家 agent 的习惯，写在那一家规则文件的标记段以外。
+个人的习惯（格式、做法上的偏好）想让各家 agent 都遵守的，写在 `~/.agents/rules/personal.md`：脚本把它接在共用约定之后一起写入，它不进仓库。
 
 想改共用约定：在 owner-stack 仓库的克隆里改 `skills/setup-owner-stack/core.md`，运行 `sync.py`，提交并推送。
 经安装工具安装的用户更新本技能后，再运行一次本技能即可拿到新版。

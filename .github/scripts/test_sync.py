@@ -77,6 +77,15 @@ class SyncTest(unittest.TestCase):
         self.assertNotIn("旧约定", text)
         self.assertEqual(self.run_sync("check").returncode, 0)
 
+    def test_personal_rules_follow_the_shared_ones(self):
+        (self.home / ".codex").mkdir()
+        (self.home / ".agents/rules").mkdir(parents=True)
+        (self.home / ".agents/rules/personal.md").write_text("# 个人约定\n\n- 只属于我的一条\n", encoding="utf-8")
+        self.assertEqual(self.run_sync().returncode, 0)
+        text = (self.home / ".codex/AGENTS.md").read_text(encoding="utf-8")
+        self.assertIn(self.core + "\n\n# 个人约定\n\n- 只属于我的一条\n" + END, text)
+        self.assertEqual(self.run_sync("check").returncode, 0)
+
     def test_unpaired_marker_writes_nothing_anywhere(self):
         (self.home / ".claude").mkdir()
         (self.home / ".codex").mkdir()
