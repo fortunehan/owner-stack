@@ -38,4 +38,4 @@ disable-model-invocation: true
 只属于某一家 agent 的习惯，写在那一家规则文件的标记段以外。
 
 想改共用约定：在 owner-stack 仓库的克隆里改 `skills/setup-owner-stack/core.md`，运行 `sync.py`，提交并推送。
-经 cc-switch 或 `npx skills` 安装的用户更新本技能后，再运行一次本技能即可拿到新版。
+经安装工具安装的用户更新本技能后，再运行一次本技能即可拿到新版。
