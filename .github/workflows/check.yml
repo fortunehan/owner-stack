@@ -21,11 +21,14 @@ jobs:
         run: python3 mirror-assets/codex-policy.py --check
       - name: 规则同步脚本
         run: python3 .github/scripts/test_sync.py
-      - uses: actions/setup-python@v6
+
+  macos-system-python:
+    # macOS 自带的 python3 是 3.9，普通用户跑 sync.py 用的就是它
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
         with:
-          python-version: "3.9"
-      - name: 脚本在 Python 3.9 下可用（macOS 自带的版本）
-        run: |
-          python3 --version
-          python3 .github/scripts/test_sync.py
-          python3 .github/scripts/stack.py check
+          fetch-depth: 0
+      - run: /usr/bin/python3 --version
+      - run: /usr/bin/python3 .github/scripts/test_sync.py
+      - run: /usr/bin/python3 .github/scripts/stack.py check
