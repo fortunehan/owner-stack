@@ -152,6 +152,16 @@ def check() -> int:
         elif not re.search(rf"^name: {re.escape(name)}$", skill_md.read_text(encoding="utf-8"), re.M):
             problems.append(f"自有技能的 name 与目录名不一致：{name}")
 
+    listed = set(re.findall(r"`([a-z-]+)`", "\n".join(
+        line for line in (ROOT / "skills/paseo-owner/principles.md").read_text(encoding="utf-8").split("\n")
+        if line.startswith("| ")
+    )))
+    have = {name[len("principle-"):] for name in repo_skills() if name.startswith("principle-")}
+    if have - listed:
+        problems.append("仓库里有、paseo-owner/principles.md 没安排时机的原则：" + "、".join(sorted(have - listed)))
+    if listed - have:
+        problems.append("paseo-owner/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
+
     rows = sources()
     if not rows:
         problems.append(f"{SOURCES.relative_to(ROOT)} 里没有读到对照表")

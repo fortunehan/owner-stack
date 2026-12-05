@@ -78,12 +78,13 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | 上游文件 | 我们的落点 | 取了什么 |
 | --- | --- | --- |
 | `skills/principle-subtract-before-you-add/SKILL.md` | `paseo-owner/SKILL.md` 成形第 3 步 | 删除排在改造之前 |
-| `skills/poteto-mode/playbooks/refactoring.md` | `core.md`“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化 | 动结构前先录行为基线、改完用同一份记录比对 |
+| `skills/poteto-mode/playbooks/refactoring.md` | `core.md`“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化；`principles.md`“行为不变”行 | 动结构前先录行为基线、改完用同一份记录比对；这类票点哪几条原则 |
 | `skills/principle-explain-the-number/SKILL.md` | `core.md`“报告量出来的数字” | 数字带次数、波动和量法 |
 | `skills/poteto-mode/playbooks/bug-fix.md` | `paseo-owner/brief.md` 类型表“修 bug”行 | 派单给出复现原始失败的入口与步骤 |
 | `skills/poteto-mode/playbooks/hillclimb.md` | `paseo-owner/brief.md` 类型表“用时或指标”行 | 固定量法、基线值与目标值 |
 | `skills/figure-it-out/SKILL.md` | `paseo-owner/SKILL.md` 成形第 1、3 步；`charter.md` 验收场景 | 完成标准写成可判定的前后数字；先有基线；风险最大的未知项排最前 |
 | `skills/interrogate/SKILL.md` | `paseo-owner/brief.md` 评审单回复 | 只认跑出来的发现，附命令与输出 |
-| `skills/poteto-mode/SKILL.md` | 无（原则与步骤表的总目录） | 有改动时看新增的原则、步骤表或与我们相反的规定 |
+| `skills/poteto-mode/SKILL.md` | `paseo-owner/principles.md` | 每条原则的适用时机；回复里说明哪条原则改变了哪个决定 |
+| `skills/poteto-mode/playbooks/feature.md` | `paseo-owner/principles.md`“写进派单”的“新能力”行与成形的切票行 | 各类票点哪几条原则 |
 
 从上游新取用一条做法时，在表里加一行。
