@@ -10,6 +10,8 @@
 
 agent 可选：claude、codex、pi、gemini、antigravity。
 """
+from __future__ import annotations
+
 import filecmp
 import os
 import re

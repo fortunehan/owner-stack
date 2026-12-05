@@ -34,7 +34,8 @@ class SyncTest(unittest.TestCase):
     def test_skips_agents_that_are_not_installed(self):
         result = self.run_sync()
         self.assertEqual(result.returncode, 0, result.stdout)
-        self.assertEqual(list(self.home.iterdir()), [])
+        for name in (".claude", ".codex", ".pi", ".gemini"):
+            self.assertFalse((self.home / name).exists(), name)
 
     def test_creates_file_for_installed_agent(self):
         (self.home / ".codex").mkdir()

@@ -2,6 +2,7 @@
 name: setup-owner-stack
 description: 把 owner-stack 的共用工程约定装进本机各家 agent 的全局规则文件，或在约定更新后重新同步。用户输入 /setup-owner-stack，或说“安装共用约定”“同步全局规则”时使用。
 disable-model-invocation: true
+compatibility: 需要 python3（3.9 及以上）。
 ---
 
 # 安装共用约定
@@ -11,14 +12,7 @@ disable-model-invocation: true
 
 ## 写到哪里
 
-| Agent | 文件 |
-| --- | --- |
-| Claude Code | `~/.claude/CLAUDE.md` |
-| Codex | `~/.codex/AGENTS.md` |
-| Pi | `~/.pi/agent/AGENTS.md` |
-| Gemini CLI 与 Antigravity | `~/.gemini/GEMINI.md` |
-
-脚本只处理本机已安装的 agent。
+Claude Code、Codex、Pi、Gemini CLI 与 Antigravity 的全局规则文件，只处理本机已安装的那几家；具体路径以 `sync.py check` 的输出为准。
 正文写在 `SHARED_RULES_START` 与 `SHARED_RULES_END` 两行标记之间，标记以外的内容它不动。
 
 ## 步骤

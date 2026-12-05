@@ -8,6 +8,8 @@
 只处理本机已安装的 agent。标记段以外的内容不动。
 任何一个文件的标记不成对时，所有文件都不写，退出码 2。
 """
+from __future__ import annotations
+
 import os
 import shutil
 import sys
