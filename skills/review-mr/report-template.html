@@ -1,0 +1,386 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MR !编号 速览</title>
+<style>
+  :root {
+    --bg: #fbfaf8; --card: #ffffff; --ink: #1f2328; --muted: #656d76; --line: #e3e1dc; --code: #f1efeb;
+    --add: #1a7f37; --add-bg: #e6f4ea; --mod: #9a6700; --mod-bg: #fff3d1; --del: #b42318; --del-bg: #fdecea;
+    --look: #b42318; --idle: #8c959f; --accent: #0b5cad; --accent-bg: #e8f1fb; --gen: #c9cdd2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15171a; --card: #1d2024; --ink: #e6e8ea; --muted: #9aa3ad; --line: #30353b; --code: #262a2f;
+      --add: #6fd08a; --add-bg: #17301f; --mod: #f0c14b; --mod-bg: #382d12; --del: #ff8a80; --del-bg: #3a1f1d;
+      --look: #ff8a80; --idle: #6e7781; --accent: #7fb7f5; --accent-bg: #17283a; --gen: #4a5058;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+    font: 15px/1.65 -apple-system, "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 28px 16px 80px; }
+  h1 { font-size: 24px; line-height: 1.35; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 34px 0 10px; display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+  h2 small { font-weight: 400; font-size: 13px; color: var(--muted); }
+  .meta { color: var(--muted); font-size: 13px; }
+  code { background: var(--code); border-radius: 4px; padding: 1px 5px;
+    font: 12.5px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  pre { background: var(--code); border-radius: 6px; padding: 10px 12px; overflow-x: auto;
+    font: 12.5px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
+  a { color: var(--accent); }
+
+  /* 结论条 */
+  .verdict { margin: 16px 0 0; padding: 14px 16px; border-radius: 10px; background: var(--card);
+    border: 1px solid var(--line); border-left: 6px solid var(--mod); }
+  .verdict.ok { border-left-color: var(--add); }
+  .verdict.block { border-left-color: var(--del); }
+  .verdict.brief { border-left-color: var(--accent); }
+  .verdict p { margin: 0; font-size: 17px; font-weight: 600; }
+  .counts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .tag { display: inline-block; border-radius: 999px; padding: 0 9px; font-size: 12.5px; font-weight: 600;
+    white-space: nowrap; text-decoration: none; }
+  .tag.must { color: var(--del); background: var(--del-bg); }
+  .tag.should { color: var(--mod); background: var(--mod-bg); }
+  .tag.keep { color: var(--muted); background: var(--code); }
+  .tag.decide, .tag.look { color: var(--accent); background: var(--accent-bg); }
+  .purpose { font-size: 16px; margin: 16px 0 0; }
+
+  /* 规模条 */
+  .size { margin-top: 16px; }
+  .bar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; background: var(--code); }
+  .bar span { display: block; min-width: 3px; }
+  .seg-new { background: var(--add); } .seg-mod { background: var(--mod); }
+  .seg-test { background: var(--accent); } .seg-gen { background: var(--gen); }
+  .legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 6px; font-size: 12.5px; color: var(--muted); }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; }
+
+  /* 改动地图 */
+  .map { border: 1px solid var(--line); border-radius: 10px; background: var(--card); overflow: hidden; }
+  .layer { display: grid; grid-template-columns: 150px 1fr; border-top: 1px solid var(--line); }
+  .layer:first-child { border-top: 0; }
+  .lname { padding: 10px 12px; font-weight: 600; font-size: 14px; background: var(--bg); border-right: 1px solid var(--line); }
+  .lname small { display: block; font-weight: 400; font-size: 12px; color: var(--muted); }
+  .chips { padding: 8px 10px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .layer.idle .lname, .layer.idle .chips { color: var(--idle); font-weight: 400; font-size: 13px; }
+  .chip { display: inline-flex; align-items: center; gap: 4px; border-radius: 6px; padding: 2px 9px; font-size: 13.5px;
+    border: 1px solid transparent; white-space: nowrap; }
+  .chip::before { font-weight: 700; }
+  .chip.add { color: var(--add); background: var(--add-bg); } .chip.add::before { content: "+"; }
+  .chip.mod { color: var(--mod); background: var(--mod-bg); } .chip.mod::before { content: "~"; }
+  .chip.del { color: var(--del); background: var(--del-bg); } .chip.del::before { content: "−"; }
+  .chip.look { border-color: var(--look); }
+  .chip sup, td sup { font-size: 11px; font-weight: 700; color: var(--look); margin-left: 2px; }
+  .chip b { font-weight: 600; opacity: .75; font-size: 12px; }
+
+  /* 表 */
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; background: var(--card);
+    border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  th, td { text-align: left; vertical-align: top; padding: 7px 10px; border-top: 1px solid var(--line); }
+  thead th { border-top: 0; color: var(--muted); font-weight: 600; font-size: 12.5px; background: var(--bg); }
+  td.kind { color: var(--muted); white-space: nowrap; font-size: 13px; }
+  td.n { font-weight: 600; }
+  tr.look td:first-child { box-shadow: inset 3px 0 0 var(--look); }
+  tr.grp th { background: var(--bg); color: var(--ink); font-size: 13px; padding: 5px 10px; }
+  .first { font-size: 13px; color: var(--muted); } .first a { margin-left: 6px; }
+
+  /* 关键流程 */
+  .flow { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 8px 0 14px; padding: 0; list-style: none;
+    counter-reset: step; }
+  .flow li { position: relative; flex: 1 1 120px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 8px; padding: 7px 10px; font-size: 13.5px; line-height: 1.45; counter-increment: step; }
+  .flow li::before { content: counter(step); display: inline-block; width: 18px; height: 18px; line-height: 18px;
+    text-align: center; border-radius: 50%; background: var(--code); color: var(--muted); font-size: 11px;
+    font-weight: 700; margin-right: 6px; }
+  .flow li:not(:last-child)::after { content: "→"; position: absolute; right: -17px; top: 50%;
+    transform: translateY(-50%); color: var(--muted); }
+  .flow li.add { border-color: var(--add); background: var(--add-bg); }
+  .flow li.mod { border-color: var(--mod); background: var(--mod-bg); }
+  .flow-title { font-weight: 600; font-size: 14px; margin: 12px 0 0; }
+
+  /* 发现 */
+  details.finding { background: var(--card); border: 1px solid var(--line); border-radius: 8px; margin-top: 6px; }
+  details.finding > summary { list-style: none; cursor: pointer; padding: 9px 12px; display: flex; gap: 10px;
+    align-items: baseline; }
+  details.finding > summary::-webkit-details-marker { display: none; }
+  details.finding > summary .no { color: var(--muted); font-weight: 600; min-width: 14px; }
+  details.finding > summary .t { flex: 1; font-weight: 600; }
+  details.finding[open] > summary { border-bottom: 1px solid var(--line); }
+  .cause { margin: 16px 0 2px; font-size: 13.5px; color: var(--muted); }
+  .cause b { color: var(--ink); }
+  dl { display: grid; grid-template-columns: 76px 1fr; gap: 3px 12px; margin: 0; padding: 10px 12px; font-size: 14px; }
+  dt { color: var(--muted); font-size: 12.5px; padding-top: 2px; }
+  dd { margin: 0; }
+  details.more { margin: 0 12px 10px; font-size: 13px; }
+  details.more summary, details.fold > summary { cursor: pointer; color: var(--muted); }
+  .decision { background: var(--card); border: 1px solid var(--line); border-left: 4px solid var(--accent);
+    border-radius: 8px; padding: 10px 14px; margin-top: 8px; font-size: 14px; }
+  .decision h3 { font-size: 15px; margin: 0 0 4px; }
+  .decision ul { margin: 4px 0; padding-left: 18px; }
+  .decision p { margin: 4px 0 0; }
+  details.fold { margin-top: 34px; border-top: 1px solid var(--line); padding-top: 14px; }
+  details.fold > summary { font-size: 15px; font-weight: 600; color: var(--ink); }
+  details.fold h3 { font-size: 14px; margin: 16px 0 6px; }
+  @media (max-width: 600px) {
+    .layer { grid-template-columns: 1fr; } .lname { border-right: 0; border-bottom: 1px solid var(--line); }
+    .flow { flex-direction: column; gap: 22px; } .flow li { flex: 0 0 auto; }
+    .flow li:not(:last-child)::after { content: "↓"; right: auto; left: 50%; top: auto; bottom: -21px; transform: translateX(-50%); }
+    dl { grid-template-columns: 1fr; }
+  }
+  @media print { body { background: #fff; } }
+
+  /* 结论卡 */
+  .concl { display: grid; grid-template-columns: 64px auto 1fr; gap: 8px 12px; align-items: baseline; margin: 0; }
+  .concl dt { color: var(--muted); font-size: 13px; padding: 0; }
+  .concl dd { margin: 0; font-size: 15px; }
+  .concl dd.v { font-weight: 700; white-space: nowrap; }
+  .v.ok { color: var(--add); } .v.warn { color: var(--mod); } .v.bad { color: var(--del); } .v.na { color: var(--muted); font-weight: 400; }
+
+  /* 判定 */
+  .j { display: inline-block; border-radius: 4px; padding: 0 7px; font-size: 12.5px; font-weight: 700; white-space: nowrap;
+    text-decoration: none; }
+  .j.ok { color: var(--add); background: var(--add-bg); }
+  .j.dev { color: var(--mod); background: var(--mod-bg); }
+  .j.over { color: var(--del); background: var(--del-bg); }
+  .j.gap, .j.imp { color: var(--accent); background: var(--accent-bg); }
+  .j.ask { color: var(--muted); background: var(--code); }
+
+  /* 接缝条 */
+  .seams { display: flex; align-items: stretch; gap: 0; margin: 4px 0 12px; overflow-x: auto; }
+  .party { flex: 0 0 auto; min-width: 104px; max-width: 160px; background: var(--card); border: 1.5px solid var(--ink);
+    border-radius: 8px; padding: 8px 10px; font-weight: 600; font-size: 14px; display: flex; flex-direction: column;
+    justify-content: center; text-align: center; }
+  .party small { font-weight: 400; font-size: 12px; color: var(--muted); }
+  .party.ext { border-style: dashed; border-color: var(--muted); }
+  .link { flex: 1 1 120px; min-width: 120px; display: flex; flex-direction: column; justify-content: center; gap: 4px;
+    padding: 6px 8px; position: relative; font-size: 13px; }
+  .link::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 1.5px solid var(--line); z-index: 0; }
+  .link > span { position: relative; z-index: 1; align-self: center; background: var(--bg); padding: 0 4px;
+    display: inline-flex; gap: 5px; align-items: center; white-space: nowrap; }
+  .link.none > span { color: var(--idle); }
+</style>
+</head>
+<body>
+<main>
+
+<!--
+  填写说明：结构与字数限制见同目录 report.md。方括号里是要替换的内容，填完后删掉所有注释和用不到的小节。
+  页面三段：设计评审（到“逐项清单”为止）、实现评审（实现发现）、依据（覆盖面、出处）。
+  只做设计评审时删掉“实现发现”一节，结论卡里“实现”一行写“未评审”。
+-->
+
+<h1>[MR 标题；原标题说不清做了什么时自己拟一个]</h1>
+<div class="meta">!编号 · [作者] · <code>[头部提交前 9 位]</code> · [深审 / 轻审]（[命中的那一条]） · 流水线 [取到的状态] · [日期]</div>
+
+<!-- 结论卡：三行都要有。左边框 class：ok 可以合入；默认 修完或定完再合；block 退回。 -->
+<div class="verdict">
+  <dl class="concl">
+    <dt>设计</dt><dd class="v warn">[对齐 / 有偏离 / 有越界]</dd><dd>[一句话：偏在哪个主体上，或为什么说对齐。]</dd>
+    <dt>实现</dt><dd class="v na">[未评审 / 没有必须修的 / 必须修 N 条]</dd><dd>[一句话，未评审时留空。]</dd>
+    <dt>下一步</dt><dd class="v">[可以合入 / 作者先改 / 等你定 N 件]</dd><dd>[谁做什么，一句话。]</dd>
+  </dl>
+</div>
+
+<p class="purpose">[一句话目的：让谁能做什么，或修掉谁遇到的什么问题。]</p>
+
+<!-- 规模条：四段的 flex 值填行数（增加与删除之和），行数为 0 的那一段删掉 span，图例保留。归类顺序见 report.md。 -->
+<div class="size">
+  <div class="bar">
+    <span class="seg-new" style="flex:[行数]"></span>
+    <span class="seg-mod" style="flex:[行数]"></span>
+    <span class="seg-test" style="flex:[行数]"></span>
+    <span class="seg-gen" style="flex:[行数]"></span>
+  </div>
+  <div class="legend">
+    <span><i class="seg-new"></i>新文件 [N] 个 · [行数] 行</span>
+    <span><i class="seg-mod"></i>改动既有文件 [N] 个 · +[行数] −[行数]</span>
+    <span><i class="seg-test"></i>测试与文档 [N] 个 · [行数] 行</span>
+    <span><i class="seg-gen"></i>生成文件 [N] 个 · [行数] 行</span>
+  </div>
+</div>
+
+<h2 id="map">改动地图 <small>+ 新增　~ 改了既有的　− 删除</small></h2>
+<!--
+  每层一行，层的名称和顺序取自仓库关注点文档的“分层”，没动的层也保留，写 class="layer idle"。
+  一个 chip 是一个对外看得见的东西，不是一个文件；同类很多时合成一个并用 <b>×N</b> 标数量。
+  只改了测试的层写 class="layer idle"，内容写“功能没动（只改测试）”。
+-->
+<div class="map">
+  <div class="layer">
+    <div class="lname">[层 1]</div>
+    <div class="chips"><span class="chip add">[新增的东西]</span><span class="chip mod">[改了的东西]</span></div>
+  </div>
+  <div class="layer idle">
+    <div class="lname">[层 2]</div>
+    <div class="chips">没动</div>
+  </div>
+</div>
+
+<h2 id="seams">打通了什么 <small>框 = 一方　线上 = 这次动到的契约和判定</small></h2>
+<!--
+  接缝条：这次改动涉及的各方从使用方到提供方排成一行，相邻两方之间写它们之间这次动到的契约。
+  仓库之外的一方（上游包、外部系统、第三方开发者）用 class="party ext"。
+  两方之间这次没有动契约时用 class="link none"，写“没动”。
+  各方不在同一条调用链上时，写多个 .seams，一对使用方与提供方一行。
+  判定的 class：ok 对齐、dev 偏离、over 越界、gap 缺概念、imp 隐式、ask 待定（链到需要你定）。
+  这次改动没有动到任何契约时，删掉接缝条和下面的契约表，改成一句话：“没有动到契约”。
+-->
+<div class="seams">
+  <div class="party ext">[使用方]<small>[它是什么]</small></div>
+  <div class="link"><span><span class="chip mod">[契约名]</span><a class="j dev" href="#d1">偏离</a></span>
+                    <span><span class="chip add">[契约名]</span><span class="j ok">对齐</span></span></div>
+  <div class="party">[中间一方]</div>
+  <div class="link none"><span>没动</span></div>
+  <div class="party">[提供方]</div>
+</div>
+
+<!-- 契约表：一行一个这次动到的契约，与接缝条一一对应。每格一行以内。按判定排序，对齐的排最后。判定不是“对齐”的，链到下面对应的设计发现或待定事项。 -->
+<div class="scroll">
+<table>
+  <thead><tr><th>契约</th><th>使用方 → 提供方</th><th>主体</th><th>这次的变化</th><th>旧使用者</th><th>判定</th></tr></thead>
+  <tbody>
+    <tr><td class="n">[契约名]</td><td>[谁 → 谁]</td><td>[术语表里的概念名；没有写“术语表里没有”]</td><td>[新增 / 扩展 / 改了含义 / 删除：一句话]</td><td>[不受影响 / 要跟着改 / 未知]</td><td><a class="j dev" href="#d1">偏离</a></td></tr>
+    <tr><td class="n">[契约名]</td><td>[谁 → 谁]</td><td>[概念名]</td><td>[一句话]</td><td>[不受影响]</td><td><span class="j ok">对齐</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="design">设计发现</h2>
+<!-- 一条对应一个不是“对齐”的判定。全部对齐时写“无”。每条默认展开。 -->
+<details class="finding" id="d1" open>
+  <summary><span class="no">D1</span><span class="t">[一句话：哪个契约，偏在哪里]</span><span class="j dev">偏离</span></summary>
+  <dl>
+    <dt>主体的定义</dt><dd>[术语表或 ADR 的原话，一两句。] <small>[出处：文件与条目名]</small></dd>
+    <dt>这次的做法</dt><dd>[MR 是怎么做的，一两句。]</dd>
+    <dt>差在哪</dt><dd>[一句话：借了别的概念 / 一个名字两种含义 / 同一概念多个名字 / 伸进了对方内部 / 公共层认识了具体下游 / 靠约定对上。]</dd>
+    <dt>后果</dt><dd>[谁今后会因此多做什么，或什么情况下会出错。]</dd>
+    <dt>处置</dt><dd>[作者怎么改；或“见需要你定 1”。]</dd>
+  </dl>
+</details>
+
+<h2 id="decisions">需要你定</h2>
+<!-- 只列负责人才能判断的事。没有就写“无”。 -->
+<div class="decision">
+  <h3>[要定什么]</h3>
+  <ul>
+    <li><b>[选项 A]</b>：[后果]</li>
+    <li><b>[选项 B]</b>：[后果]</li>
+  </ul>
+  <p><b>推荐</b> [哪个，一句理由]。关联 <a href="#d1">D1</a>。</p>
+</div>
+
+<h2 id="flows">关键流程 <small>绿 = 新增的步骤　黄 = 改了的步骤</small></h2>
+<!-- 1 到 3 条。每条 3 到 7 步，按一次真实操作的先后。每步十个字左右。 -->
+<p class="flow-title">[流程名：谁做什么]</p>
+<ol class="flow">
+  <li>[步骤]</li>
+  <li class="add">[新增的步骤]</li>
+  <li class="mod">[改了的步骤]</li>
+  <li>[步骤]</li>
+</ol>
+
+<details class="fold" id="inventory">
+  <summary>逐项清单：设计要点、加了什么、改了什么、删了什么、后续由谁承担</summary>
+  <h3>设计要点</h3>
+  <!-- 作者做的关键设计决定，最多五行，每格一行以内。只写 diff 里看得出的做法，不猜作者没选什么。 -->
+  <div class="scroll">
+  <table>
+    <thead><tr><th>决定点</th><th>作者的做法</th><th>带来的后果</th></tr></thead>
+    <tbody>
+      <tr><td class="n">[要决定的事]</td><td>[选了什么]</td><td>[谁因此多做或少做什么]</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <h3>加了什么</h3>
+  <!-- 按层分组，与地图顺序一致。一行一个对外看得见的东西，同类合并。 -->
+  <div class="scroll"><table>
+    <thead><tr><th>加了什么</th><th>给谁用</th></tr></thead>
+    <tbody>
+      <tr class="grp"><th colspan="2">[层 1]</th></tr>
+      <tr><td>[名称与一句用途；接口写出路径前缀]</td><td>[谁]</td></tr>
+    </tbody>
+  </table></div>
+  <h3>改了什么</h3>
+  <!-- 一行一个既有行为的变化。只改了内部实现、对外行为不变的合成一行放最后。 -->
+  <div class="scroll"><table>
+    <thead><tr><th>既有的什么</th><th>原来</th><th>现在</th><th>谁会感觉到</th></tr></thead>
+    <tbody>
+      <tr><td class="n">[既有的东西]</td><td>[原来怎样]</td><td>[现在怎样]</td><td>[谁，或“无人，行为不变”]</td></tr>
+    </tbody>
+  </table></div>
+  <h3>删了什么</h3>
+  <!-- 没有删除时删掉这一小节。 -->
+  <div class="scroll"><table>
+    <thead><tr><th>删了什么</th><th>谁还在用</th></tr></thead>
+    <tbody><tr><td class="n">[东西]</td><td>[仓库内查到的结果；仓库外查不到的写“未知”]</td></tr></tbody>
+  </table></div>
+  <h3>后续由谁承担</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>谁</th><th>今后要维护或学习什么</th></tr></thead>
+    <tbody><tr><td class="n">[角色]</td><td>[一行]</td></tr></tbody>
+  </table></div>
+</details>
+
+<!-- ===== 实现评审：只做设计评审时整节删掉 ===== -->
+
+<h2 id="findings">实现发现</h2>
+<!--
+  每条一行，点开看详情。必须修的加 open 默认展开。
+  两条以上共用根因时，在它们前面放一行 .cause。
+  建议和不改里的小事，dl 里只留“场景”和“处置”。
+-->
+<p class="cause"><b>共同根因：</b>[一句话。修掉它，发现 1、2 一起消失。]</p>
+<details class="finding" id="f1" open>
+  <summary><span class="no">1</span><span class="t">[用后果命名：谁会遇到什么]</span><span class="tag must">必须修</span></summary>
+  <dl>
+    <dt>场景</dt><dd>[谁，在什么情况下，做了什么。]</dd>
+    <dt>现在</dt><dd>[会发生什么。]</dd>
+    <dt>应该</dt><dd>[应该发生什么。]</dd>
+    <dt>为什么</dt><dd>[机制，三句以内。]</dd>
+    <dt>有多现实</dt><dd>[触发条件是否存在；影响哪类人；能否恢复。]</dd>
+    <dt>处置</dt><dd>[修法一句话；改动量；复杂度落在谁身上。]</dd>
+  </dl>
+  <details class="more"><summary>证据</summary>
+    <p>[文件与行号。]</p>
+<pre>[复现命令与输出]</pre>
+  </details>
+</details>
+<details class="finding" id="f2">
+  <summary><span class="no">2</span><span class="t">[标题]</span><span class="tag should">建议</span></summary>
+  <dl>
+    <dt>场景</dt><dd>[连同后果，一两句。]</dd>
+    <dt>处置</dt><dd>[一句。]</dd>
+  </dl>
+</details>
+
+<!-- ===== 依据 ===== -->
+
+<details class="fold" id="coverage">
+  <summary>覆盖面：看过什么，没看什么</summary>
+  <h3>关注点</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>关注点</th><th>查了什么</th><th>结论</th></tr></thead>
+    <tbody><tr><td>[关注点]</td><td>[查了什么]</td><td>[没问题，或见发现 N]</td></tr></tbody>
+  </table></div>
+  <h3>流水线</h3>
+  <div class="scroll"><table>
+    <thead><tr><th>失败作业与用例</th><th>归属</th><th>依据</th></tr></thead>
+    <tbody><tr><td>[作业 / 用例]</td><td>[本 MR 引起 / 目标分支既有 / 偶发 / 未归因]</td><td>[依据]</td></tr></tbody>
+  </table></div>
+  <h3>筛掉的候选发现</h3>
+  <ul><li>[一行]</li></ul>
+  <h3>没验证的范围</h3>
+  <ul><li>[一行]</li></ul>
+</details>
+
+<details class="fold">
+  <summary>出处与口径</summary>
+  <!-- 规模条的归类口径；地图、契约表里每一项对应的文件与行；读过的术语表条目和 ADR。 -->
+  <ul><li>[一行]</li></ul>
+</details>
+
+</main>
+</body>
+</html>
