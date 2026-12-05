@@ -45,41 +45,50 @@ jobs:
             echo "new=$new" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: 试合并并写报告
+      - name: 合入 upstream-sync 分支并写报告
         if: steps.fetch.outputs.pending == 'true'
         env:
           NEW: ${{ steps.fetch.outputs.new }}
         run: |
-          set -uo pipefail
+          set -euo pipefail
           BODY="${RUNNER_TEMP:-/tmp}/upstream-pr-body.md"
-          LOG="${RUNNER_TEMP:-/tmp}/upstream-merge.log"
-          base=$(git merge-base origin/main "$NEW")
-          python3 .github/scripts/stack.py report "$base" "$NEW" > "$BODY"
-          {
-            echo
-            echo "### 试合并后的检查"
-          } >> "$BODY"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          if git merge --no-ff -m "试合并" "$NEW" > "$LOG" 2>&1; then
-            for step in "边界:python3 .github/scripts/stack.py check" \
-                        "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
-                        "规则同步脚本:python3 .github/scripts/test_sync.py"; do
-              label=${step%%:*}
-              if output=$(${step#*:} 2>&1); then
-                echo "- ${label}：通过" >> "$BODY"
-              else
-                printf -- '- %s：**未通过**\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
-              fi
-            done
+          base=$(git merge-base origin/main "$NEW")
+          python3 .github/scripts/stack.py report "$base" "$NEW" > "$BODY"
+
+          # 接着上一次没合完的 upstream-sync 做，保住人在上面补的提交；没有就从 main 开始。
+          if git rev-parse -q --verify origin/upstream-sync > /dev/null; then
+            git switch -q -c upstream-sync origin/upstream-sync
+            git merge -q --no-edit origin/main
           else
-            printf -- '**合并有冲突，需要人工处理**\n\n```\n%s\n```\n' "$(cat "$LOG")" >> "$BODY"
+            git switch -q -c upstream-sync origin/main
           fi
+          if ! python3 .github/scripts/stack.py merge "$NEW"; then
+            echo "::error::合入上游有冲突，且不在“不取的上游内容”里：按 UPSTREAM.md 的手动步骤在本地解决"
+            exit 1
+          fi
+
+          {
+            echo
+            echo "### 合入后的检查"
+          } >> "$BODY"
+          for step in "边界:python3 .github/scripts/stack.py check" \
+                      "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
+                      "规则同步脚本:python3 .github/scripts/test_sync.py"; do
+            label=${step%%:*}
+            if output=$(${step#*:} 2>&1); then
+              printf -- '- %s：通过\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
+            else
+              printf -- '- %s：**未通过**\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
+            fi
+          done
           {
             echo
             echo "合入方式用 Create a merge commit。做法见 [UPSTREAM.md](../blob/main/.github/UPSTREAM.md)。"
           } >> "$BODY"
           cat "$BODY"
+          git push origin upstream-sync
 
       - name: 开或更新 PR
         if: steps.fetch.outputs.pending == 'true'
@@ -89,9 +98,9 @@ jobs:
           set -euo pipefail
           BODY="${RUNNER_TEMP:-/tmp}/upstream-pr-body.md"
           title="上游更新：$(git log -1 --format=%cs "$NEW") ${NEW:0:7}"
-          number=$(gh pr list --base main --head pstack --state open --json number --jq '.[0].number // empty')
+          number=$(gh pr list --base main --head upstream-sync --state open --json number --jq '.[0].number // empty')
           if [ -n "$number" ]; then
             gh pr edit "$number" --title "$title" --body-file "$BODY"
           else
-            gh pr create --base main --head pstack --title "$title" --body-file "$BODY"
+            gh pr create --base main --head upstream-sync --title "$title" --body-file "$BODY"
           fi

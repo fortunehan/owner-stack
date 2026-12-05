@@ -4,9 +4,11 @@
 用法：
   stack.py check                检查自有内容与上游内容的边界，不通过时退出码 1
   stack.py report <旧> <新>     用 Markdown 报告上游两个提交之间需要回看的变化
-  stack.py link [agent…]        本地开发：把自有技能软链进 agent 的技能目录（默认 claude）
+  stack.py merge <提交>         把上游的提交合进当前分支，不取的内容保持删除；清单外有冲突时退出码 1
+  stack.py link [agent…]        把仓库里的全部技能软链进 agent 的技能目录（默认本机装了的每一家）
+  stack.py update               拉取当前分支，补链新技能、清掉失效的软链，并同步共用约定
   stack.py unlink               删除指向本克隆的软链
-  stack.py status               列出自有技能在各家技能目录里的状态
+  stack.py status               列出各家技能目录里本仓库技能的状态
 
 agent 可选：claude、codex、pi、gemini、antigravity。
 """
@@ -41,14 +43,53 @@ def lines(text: str) -> list[str]:
     return [line for line in text.split("\n") if line]
 
 
+def table(heading: str) -> list[list[str]]:
+    """UPSTREAM.md 里某个二级标题下，第一列是反引号路径的表格行。"""
+    rows, inside = [], False
+    for line in SOURCES.read_text(encoding="utf-8").split("\n"):
+        if line.startswith("## "):
+            inside = line[3:].strip() == heading
+        elif inside and line.startswith("| `"):
+            cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+            rows.append([cells[0].strip("`")] + cells[1:])
+    return rows
+
+
 def sources() -> list[tuple[str, str, str]]:
     """对照表的行：上游文件、我们的落点、取了什么。"""
-    rows = []
-    for line in SOURCES.read_text(encoding="utf-8").split("\n"):
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) == 3 and cells[0].startswith("`skills/"):
-            rows.append((cells[0].strip("`"), cells[1], cells[2]))
-    return rows
+    return [(r[0], r[1], r[2]) for r in table("取用对照表") if len(r) == 3]
+
+
+def removed() -> list[str]:
+    """不取的上游路径；以 / 结尾的是整个目录。"""
+    return [r[0] for r in table("不取的上游内容")]
+
+
+def is_removed(path: str) -> bool:
+    return any(path == r or (r.endswith("/") and path.startswith(r)) for r in removed())
+
+
+def exists_at(ref: str, path: str) -> bool:
+    return bool(git("ls-tree", "--name-only", ref, path.rstrip("/"), check=False).strip())
+
+
+def dangling() -> list[str]:
+    """留下的上游技能里，指向已不取技能的句子。"""
+    gone = [r.split("/")[1] for r in removed() if r.startswith("skills/")]
+    if not gone:
+        return []
+    names = "|".join(re.escape(n) for n in gone)
+    pattern = re.compile(rf"`/?({names})`|\*\*({names})\*\*|\.\./({names})/")
+    hits = []
+    for md in sorted((ROOT / "skills").glob("*/**/*.md")):
+        rel = md.relative_to(ROOT).as_posix()
+        if any(rel.startswith(p) for p in OWN_PATHS):
+            continue
+        for number, line in enumerate(md.read_text(encoding="utf-8").split("\n"), 1):
+            found = sorted({next(g for g in m.groups() if g) for m in pattern.finditer(line)})
+            if found:
+                hits.append(f"{rel}:{number}  {'、'.join(found)}")
+    return hits
 
 
 def explicit_only(text: str) -> bool:
@@ -83,10 +124,23 @@ def check() -> int:
     problems = []
 
     base = git("merge-base", TRACK, "HEAD").strip()
-    changed = set(lines(git("diff", "--name-only", base))) | set(lines(git("ls-files", "--others", "--exclude-standard")))
-    outside = sorted(f for f in changed if not any(f.startswith(p) for p in OWN_PATHS))
+    changed = {}
+    for line in lines(git("diff", "--name-status", "--no-renames", base)):
+        mark, path = line.split("\t", 1)
+        changed[path] = mark[0]
+    for path in lines(git("ls-files", "--others", "--exclude-standard")):
+        changed[path] = "A"
+    outside = sorted(
+        f for f, mark in changed.items()
+        if not any(f.startswith(p) for p in OWN_PATHS) and not (mark == "D" and is_removed(f))
+    )
     if outside:
-        problems.append("改到了自有路径以外的文件（上游文件应保持原样）：\n  " + "\n  ".join(outside))
+        problems.append("改到了自有路径以外的文件（上游文件要么原样留，要么列进“不取的上游内容”整个删）：\n  " + "\n  ".join(outside))
+    for path in removed():
+        if (ROOT / path).exists():
+            problems.append(f"“不取的上游内容”里的路径还在仓库里：{path}")
+        if not exists_at(TRACK, path):
+            problems.append(f"“不取的上游内容”里的路径上游已经没有了，从表里去掉：{path}")
 
     upstream_skills = skills_at(TRACK)
     for name in OWN_SKILLS:
@@ -102,13 +156,38 @@ def check() -> int:
     if not rows:
         problems.append(f"{SOURCES.relative_to(ROOT)} 里没有读到对照表")
     for path, ours, _ in rows:
-        if not (ROOT / path).exists():
-            problems.append(f"对照表里的来源文件已不存在：{path}（落点：{ours}）")
+        if not exists_at(TRACK, path):
+            problems.append(f"对照表里的来源文件上游已经没有了：{path}（落点：{ours}）")
 
     if problems:
         print("\n".join(problems))
         return 1
-    print(f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS)} 个自有路径内；对照表 {len(rows)} 行的来源文件都在")
+    print(
+        f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS)} 个自有路径内，"
+        f"另有 {len(removed())} 处上游内容整个不取；对照表 {len(rows)} 行的来源文件上游都在"
+    )
+    hits = dangling()
+    if hits:
+        print(f"留下的上游技能里有 {len(hits)} 处指向不取的技能（不改上游文件，仅供知情）：\n  " + "\n  ".join(hits))
+    return 0
+
+
+def merge(ref: str) -> int:
+    """合入上游提交。不取的路径上，上游的修改与新增一律保持删除；其余冲突留给人。"""
+    result = subprocess.run(
+        ["git", "-C", str(ROOT), "merge", "--no-ff", "--no-commit", ref], capture_output=True, text=True
+    )
+    if not git("rev-parse", "-q", "--verify", "MERGE_HEAD", check=False).strip():
+        print((result.stdout + result.stderr).strip() or "没有可合入的内容")
+        return result.returncode
+    for path in removed():
+        git("rm", "-r", "-f", "-q", "--ignore-unmatch", "--", path.rstrip("/"))
+    left = lines(git("diff", "--name-only", "--diff-filter=U"))
+    if left:
+        print("合并有冲突，且不在“不取的上游内容”里，需要人工处理：\n  " + "\n  ".join(left))
+        return 1
+    git("commit", "-q", "--no-edit", "-m", f"合入上游 {git('rev-parse', '--short', ref).strip()}")
+    print(f"已合入上游 {git('rev-parse', '--short', ref).strip()}")
     return 0
 
 
@@ -202,23 +281,36 @@ def different_files(a: Path, b: Path) -> list[str]:
     return diff
 
 
+def repo_skills() -> list[str]:
+    return sorted(p.parent.name for p in (ROOT / "skills").glob("*/SKILL.md"))
+
+
+def here(dest: Path) -> bool:
+    """dest 是不是指向本克隆 skills/ 下的软链（目标不在了也算）。"""
+    return dest.is_symlink() and Path(os.path.realpath(dest)).parent == (ROOT / "skills").resolve()
+
+
 def link(agents: list[str]) -> int:
     dirs = agent_dirs()
     unknown = [a for a in agents if a not in dirs]
     if unknown:
         sys.exit(f"不认识的 agent：{'、'.join(unknown)}。可选：{'、'.join(dirs)}")
     backup_root = Path.home() / ".cache/owner-stack" / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
+    names = repo_skills()
     refused = 0
-    for agent in agents or ["claude"]:
-        if not dirs[agent].is_dir():
-            print(f"未安装，跳过  {agent}（{dirs[agent]}）")
+    for agent in agents or list(dirs):
+        base = dirs[agent]
+        if not base.is_dir():
+            if agents:
+                print(f"{agent}：未安装，跳过（{base}）")
             continue
-        for name in OWN_SKILLS:
-            src, dest = ROOT / "skills" / name, dirs[agent] / name
+        done = kept_as_is = 0
+        for name in names:
+            src, dest = ROOT / "skills" / name, base / name
             if dest.is_symlink():
                 target = Path(os.path.realpath(dest))
                 if target == src.resolve():
-                    print(f"已链接  {dest}")
+                    kept_as_is += 1
                     continue
                 if managed_elsewhere(target):
                     refused += 1
@@ -226,41 +318,67 @@ def link(agents: list[str]) -> int:
                     continue
                 dest.unlink()
                 dest.symlink_to(src)
+                done += 1
                 print(f"已改指向本克隆  {dest}（原指向 {target}）")
             elif dest.exists():
                 diff = different_files(dest, src)
                 if diff:
                     refused += 1
-                    print(f"拒绝  {dest} 是真实目录且与克隆内容不同：{'、'.join(diff)}。先把差异合进克隆")
+                    print(f"拒绝  {dest} 是真实目录且与克隆内容不同：{'、'.join(diff[:5])}。先把差异合进克隆或移走它")
                     continue
                 kept = backup_root / agent / name
                 kept.parent.mkdir(parents=True, exist_ok=True)
                 shutil.move(str(dest), str(kept))
                 dest.symlink_to(src)
+                done += 1
                 print(f"已链接  {dest}（内容相同的原目录移到 {kept}）")
             else:
                 dest.symlink_to(src)
-                print(f"已链接  {dest}")
+                done += 1
+        stale = [d for d in sorted(base.iterdir()) if here(d) and not d.exists()]
+        for dest in stale:
+            dest.unlink()
+            print(f"已清掉失效的软链  {dest}")
+        print(f"{agent}：新链 {done} 个，原已链接 {kept_as_is} 个，清掉失效 {len(stale)} 个（{base}）")
     return 1 if refused else 0
 
 
+def update() -> int:
+    branch = git("rev-parse", "--abbrev-ref", "HEAD").strip()
+    print(f"拉取 {branch}")
+    pulled = subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"])
+    if pulled.returncode:
+        return pulled.returncode
+    linked = link([])
+    synced = subprocess.run([sys.executable, str(ROOT / "skills/setup-owner-stack/sync.py")]).returncode
+    return linked or synced
+
+
 def status(remove: bool = False) -> int:
-    found = []
-    for base in agent_dirs().values():
-        for name in OWN_SKILLS:
+    names = repo_skills()
+    for agent, base in agent_dirs().items():
+        if not base.is_dir():
+            continue
+        linked, other = [], []
+        for name in names:
             dest = base / name
-            if dest.is_symlink():
-                target = Path(os.path.realpath(dest))
-                here = target == (ROOT / "skills" / name).resolve()
-                found.append((dest, "链到本克隆" if here else f"链到别处 {target}", here))
+            if here(dest):
+                linked.append(dest)
+            elif dest.is_symlink():
+                other.append(f"{name} 链到别处 {os.path.realpath(dest)}")
             elif dest.exists():
-                found.append((dest, "真实目录", False))
-    for dest, state, here in found:
-        if not remove:
-            print(f"{state}  {dest}")
-        elif here:
-            dest.unlink()
-            print(f"已删除软链  {dest}")
+                other.append(f"{name} 是真实目录")
+            else:
+                other.append(f"{name} 没装")
+        stale = [d for d in sorted(base.iterdir()) if here(d) and not d.exists()]
+        if remove:
+            for dest in linked + stale:
+                dest.unlink()
+            print(f"{agent}：已删除 {len(linked) + len(stale)} 个指向本克隆的软链（{base}）")
+            continue
+        print(f"{agent}：{len(linked)}/{len(names)} 链到本克隆，失效 {len(stale)} 个（{base}）")
+        for line in other + [f"{d.name} 的软链已失效" for d in stale]:
+            print(f"  {line}")
     return 0
 
 
@@ -270,8 +388,12 @@ def main() -> int:
         return check()
     if len(args) == 3 and args[0] == "report":
         return report(args[1], args[2])
+    if len(args) == 2 and args[0] == "merge":
+        return merge(args[1])
     if args and args[0] == "link":
         return link(args[1:])
+    if args == ["update"]:
+        return update()
     if args == ["unlink"]:
         return status(remove=True)
     if args == ["status"]:
