@@ -20,7 +20,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["paseo-owner", "review-mr", "setup-owner-stack"]
+OWN_SKILLS = ["paseo-owner", "setup-owner-stack"]
 OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/"]
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"

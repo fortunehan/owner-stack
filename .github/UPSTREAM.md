@@ -4,7 +4,7 @@
 
 ## 边界
 
-自有内容只在四个路径里：`skills/paseo-owner/`、`skills/review-mr/`、`skills/setup-owner-stack/`、`.github/`。
+自有内容只在三个路径里：`skills/paseo-owner/`、`skills/setup-owner-stack/`、`.github/`。
 其余文件都是上游的，保持原样。
 `python3 .github/scripts/stack.py check` 守住这条边界，每个 PR 都跑。
 
