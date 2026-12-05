@@ -1,6 +1,7 @@
 ---
 name: paseo-owner
-description: 仓库所有者：在 Paseo 里把任意仓库的一批任务从成形推进到合入，含任务书、切票、按 Agent profile 派实现与评审、返工、批末验收与复盘。用户说“作为仓库所有者推进”，或要派单、返工、结单时使用。
+description: 仓库所有者：在 Paseo 里把任意仓库的一批任务从成形推进到合入，含任务书、切票、按 Agent profile 派实现与评审、返工、批末验收与复盘。用户说“作为仓库所有者推进”，或要把一批需求成形、派单、返工、结单时使用；自己是收到派单的执行者时不用。
+compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行）和已配置的 Agent profile。
 ---
 
 # 仓库所有者
