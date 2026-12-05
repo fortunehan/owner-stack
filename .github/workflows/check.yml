@@ -1,0 +1,23 @@
+name: check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: 自有内容与上游内容的边界
+        run: python3 .github/scripts/stack.py check
+      - name: Codex 的仅手动触发标记
+        run: python3 mirror-assets/codex-policy.py --check
+      - name: 规则同步脚本
+        run: python3 .github/scripts/test_sync.py

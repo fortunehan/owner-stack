@@ -1,0 +1,94 @@
+name: upstream
+
+on:
+  schedule:
+    - cron: "17 1 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency: upstream
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      UPSTREAM_URL: https://github.com/backnotprop/pstack.git
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: 把上游的 main 推到 pstack 分支
+        id: fetch
+        run: |
+          set -euo pipefail
+          git fetch --no-tags "$UPSTREAM_URL" main
+          new=$(git rev-parse FETCH_HEAD)
+          old=$(git rev-parse origin/pstack)
+          if ! git merge-base --is-ancestor "$old" "$new"; then
+            echo "::error::上游改写了历史，pstack 分支不能快进，需要人工处理"
+            exit 1
+          fi
+          if [ "$old" != "$new" ]; then
+            git push origin "$new:refs/heads/pstack"
+          fi
+          if git merge-base --is-ancestor "$new" origin/main; then
+            echo "main 已包含上游最新提交 $new"
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "pending=true" >> "$GITHUB_OUTPUT"
+            echo "new=$new" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 试合并并写报告
+        if: steps.fetch.outputs.pending == 'true'
+        env:
+          NEW: ${{ steps.fetch.outputs.new }}
+        run: |
+          set -uo pipefail
+          base=$(git merge-base origin/main "$NEW")
+          python3 .github/scripts/stack.py report "$base" "$NEW" > body.md
+          {
+            echo
+            echo "### 试合并后的检查"
+          } >> body.md
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if git merge --no-ff -m "试合并" "$NEW" > merge.log 2>&1; then
+            for step in "边界:python3 .github/scripts/stack.py check" \
+                        "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
+                        "规则同步脚本:python3 .github/scripts/test_sync.py"; do
+              label=${step%%:*}
+              if output=$(${step#*:} 2>&1); then
+                echo "- $label：通过" >> body.md
+              else
+                printf -- '- %s：**未通过**\n\n```\n%s\n```\n' "$label" "$output" >> body.md
+              fi
+            done
+          else
+            printf -- '**合并有冲突，需要人工处理**\n\n```\n%s\n```\n' "$(cat merge.log)" >> body.md
+          fi
+          {
+            echo
+            echo "合入方式用 Create a merge commit。做法见 [UPSTREAM.md](../blob/main/.github/UPSTREAM.md)。"
+          } >> body.md
+          cat body.md
+
+      - name: 开或更新 PR
+        if: steps.fetch.outputs.pending == 'true'
+        env:
+          NEW: ${{ steps.fetch.outputs.new }}
+        run: |
+          set -euo pipefail
+          title="上游更新：$(git log -1 --format=%cs "$NEW") ${NEW:0:7}"
+          number=$(gh pr list --base main --head pstack --state open --json number --jq '.[0].number // empty')
+          if [ -n "$number" ]; then
+            gh pr edit "$number" --title "$title" --body-file body.md
+          else
+            gh pr create --base main --head pstack --title "$title" --body-file body.md
+          fi
