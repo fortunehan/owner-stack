@@ -1,0 +1,88 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="330" viewBox="0 0 960 330" role="img" aria-labelledby="title desc">
+  <title id="title">owner-stack 与 pstack 的关系</title>
+  <desc id="desc">pstack 里有指挥和手艺两层。owner-stack 不取指挥（poteto-mode、模型配置、多模型编排），换成 paseo-owner 加 Paseo 的 Agent profile；手艺（how、why、principle 等技能）原样保留，每周经 PR 跟上游；另加一份共用约定。技能和约定一起装进 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等 agent。</desc>
+  <style>
+    .sans { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Noto Sans', Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Microsoft YaHei', monospace; }
+    .fg { fill: #0c121a; }
+    .mfg { fill: #4b525d; }
+    .pri { fill: #5537eb; }
+    .off { fill: #9aa1ab; }
+    .wire { fill: none; stroke: #5537eb; stroke-width: 1.4; stroke-linecap: round; opacity: 0.55; }
+    .cut { fill: none; stroke: #9aa1ab; stroke-width: 1.4; stroke-linecap: round; stroke-dasharray: 4 4; }
+  </style>
+  <defs>
+    <pattern id="dots" width="20" height="20" patternUnits="userSpaceOnUse">
+      <circle cx="1" cy="1" r="1" fill="#d4d8de" opacity=".8"/>
+    </pattern>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M1 1 L8 5 L1 9" fill="none" stroke="#5537eb" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+
+  <rect x="0.5" y="0.5" width="959" height="329" rx="16" fill="#f6f8fa" stroke="#d4d8de"/>
+  <rect x="0.5" y="0.5" width="959" height="329" rx="16" fill="url(#dots)"/>
+
+  <rect x="28" y="60" width="262" height="208" rx="12" fill="#ffffff" stroke="#d4d8de"/>
+  <text x="46" y="86" class="mono mfg" font-size="11" letter-spacing="1.4">上游</text>
+  <text x="46" y="108" class="mono fg" font-size="15" font-weight="600">backnotprop/pstack</text>
+  <rect x="44" y="122" width="230" height="58" rx="9" fill="none" stroke="#9aa1ab" stroke-dasharray="4 4"/>
+  <text x="58" y="142" class="sans off" font-size="11" font-weight="600" letter-spacing="1.5">指挥</text>
+  <text x="58" y="161" class="mono off" font-size="13" font-weight="600" text-decoration="line-through">poteto-mode</text>
+  <text x="58" y="174" class="sans off" font-size="10.5">步骤表、模型配置、多模型编排</text>
+  <rect x="44" y="194" width="230" height="58" rx="9" fill="#ffffff" stroke="#d4d8de"/>
+  <text x="58" y="214" class="sans mfg" font-size="11" font-weight="600" letter-spacing="1.5">手艺</text>
+  <text x="58" y="233" class="mono fg" font-size="13" font-weight="600">how · why · principle-*</text>
+  <text x="58" y="246" class="sans mfg" font-size="10.5">一个 agent 怎么把一件事做好</text>
+  <rect x="372" y="24" width="262" height="262" rx="12" fill="#ffffff" stroke="#5537eb" stroke-width="1.5"/>
+  <text x="390" y="50" class="mono pri" font-size="11" letter-spacing="1.4">本仓库</text>
+  <text x="390" y="72" class="mono fg" font-size="15" font-weight="600">lideming0815/owner-stack</text>
+  <rect x="388" y="86" width="230" height="58" rx="9" fill="#ffffff" stroke="#5537eb" stroke-width="1.3"/>
+  <rect x="388" y="86" width="230" height="58" rx="9" fill="#5537eb14"/>
+  <text x="402" y="106" class="sans pri" font-size="11" font-weight="600" letter-spacing="1.5">指挥 · 自有</text>
+  <text x="402" y="125" class="mono fg" font-size="13" font-weight="600">paseo-owner</text>
+  <text x="402" y="138" class="sans mfg" font-size="10.5">怎么推进；谁来做交给 Paseo profile</text>
+  <rect x="388" y="152" width="230" height="58" rx="9" fill="#ffffff" stroke="#d4d8de"/>
+  <text x="402" y="172" class="sans mfg" font-size="11" font-weight="600" letter-spacing="1.5">手艺 · 原样</text>
+  <text x="402" y="191" class="mono fg" font-size="13" font-weight="600">pstack 的技能</text>
+  <text x="402" y="204" class="sans mfg" font-size="10.5">上游文件不改，只整个取或不取</text>
+  <rect x="388" y="218" width="230" height="58" rx="9" fill="#ffffff" stroke="#5537eb" stroke-width="1.3"/>
+  <rect x="388" y="218" width="230" height="58" rx="9" fill="#5537eb14"/>
+  <text x="402" y="238" class="sans pri" font-size="11" font-weight="600" letter-spacing="1.5">约定 · 自有</text>
+  <text x="402" y="257" class="mono fg" font-size="13" font-weight="600">core.md</text>
+  <text x="402" y="270" class="sans mfg" font-size="10.5">执行者一侧的共用约定</text>
+  <text x="503" y="310" text-anchor="middle" class="mono mfg" font-size="11.5">npx skills add lideming0815/owner-stack</text>
+  <path class="cut" d="M274 151 L318 151"/>
+  <path d="M324 145 L336 157 M336 145 L324 157" fill="none" stroke="#9aa1ab" stroke-width="1.8" stroke-linecap="round"/>
+  <text x="330" y="136" text-anchor="middle" class="sans off" font-size="11">不取</text>
+  <path class="wire" d="M274 223 C 330 223, 330 181, 384 181" marker-end="url(#arrow)"/>
+  <text x="331" y="232" text-anchor="middle" class="sans mfg" font-size="11">每周 PR</text>
+  <circle cx="662" cy="155" r="3" fill="#5537eb"/>
+  <path class="wire" d="M634 155 L662 155"/>
+  <text x="648" y="143" text-anchor="middle" class="sans mfg" font-size="11">技能</text>
+  <text x="648" y="176" text-anchor="middle" class="sans mfg" font-size="11">约定</text>
+  <path class="wire" d="M662 155 C 700 155, 690 68, 728 68"/>
+  <rect x="728" y="54" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de"/>
+  <circle cx="742" cy="68" r="3" fill="#5537eb" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="72.5" class="sans fg" font-size="13" font-weight="500">Claude Code</text>
+  <path class="wire" d="M662 155 C 700 155, 690 108, 728 108"/>
+  <rect x="728" y="94" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de"/>
+  <circle cx="742" cy="108" r="3" fill="#5537eb" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="112.5" class="sans fg" font-size="13" font-weight="500">Codex</text>
+  <path class="wire" d="M662 155 C 700 155, 690 148, 728 148"/>
+  <rect x="728" y="134" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de"/>
+  <circle cx="742" cy="148" r="3" fill="#5537eb" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="152.5" class="sans fg" font-size="13" font-weight="500">Pi</text>
+  <path class="wire" d="M662 155 C 700 155, 690 188, 728 188"/>
+  <rect x="728" y="174" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de"/>
+  <circle cx="742" cy="188" r="3" fill="#5537eb" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="192.5" class="sans fg" font-size="13" font-weight="500">Gemini CLI</text>
+  <path class="wire" d="M662 155 C 700 155, 690 228, 728 228"/>
+  <rect x="728" y="214" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de"/>
+  <circle cx="742" cy="228" r="3" fill="#5537eb" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="232.5" class="sans fg" font-size="13" font-weight="500">Antigravity</text>
+  <path class="wire" d="M662 155 C 700 155, 690 268, 728 268"/>
+  <rect x="728" y="254" width="204" height="28" rx="7" fill="#ffffff" stroke="#d4d8de" stroke-dasharray="3 3"/>
+  <circle cx="742" cy="268" r="3" fill="#ffffff" stroke="#5537eb" stroke-width="1.2"/>
+  <text x="754" y="272.5" class="sans mfg" font-size="13" font-weight="400">其他 agent</text>
+</svg>
