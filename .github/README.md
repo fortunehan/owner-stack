@@ -28,7 +28,7 @@ pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`i
 技能都在 `skills/` 下，用 [skills 命令行](https://skills.sh)安装：
 
 ```bash
-npx skills add lideming0815/owner-stack   # 在列表里选技能和 agent
+npx skills add fortunehan/owner-stack     # 在列表里选技能和 agent
 npx skills update                         # 以后更新
 ```
 
@@ -39,13 +39,14 @@ npx skills update                         # 以后更新
 协作约定是执行者一侧的默认做法：授权范围内自己定、越界才停下，交付时给出可核对的证据。
 它在 [`paseo-owner/conventions.md`](../skills/paseo-owner/conventions.md)，只给执行者看：`paseo-owner` 的实现单要求执行者动手前读它。
 它不写进任何 agent 的全局规则文件，所以不影响你在 Paseo 之外的会话。
+以前用 `setup-owner-stack` 装过约定的：在各家全局规则文件里删掉 `SHARED_RULES_START` 到 `SHARED_RULES_END` 两行标记之间的整段（含两行标记），标记以外的内容保留。
 
 ## 本地开发
 
 改技能的人用克隆加软链：仓库里的全部技能链进本机装了的每一家 agent，克隆里是什么，各家读到的就是什么。
 
 ```bash
-git clone https://github.com/lideming0815/owner-stack
+git clone https://github.com/fortunehan/owner-stack
 cd owner-stack
 python3 .github/scripts/stack.py link          # 全部技能软链进各家的技能目录
 python3 .github/scripts/stack.py update        # 以后更新：拉取、补链新技能、清掉失效的软链
