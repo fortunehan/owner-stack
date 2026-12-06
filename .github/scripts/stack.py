@@ -6,7 +6,7 @@
   stack.py report <旧> <新>     用 Markdown 报告上游两个提交之间需要回看的变化
   stack.py merge <提交>         把上游的提交合进当前分支，不取的内容保持删除；清单外有冲突时退出码 1
   stack.py link [agent…]        把仓库里的全部技能软链进 agent 的技能目录（默认本机装了的每一家）
-  stack.py update               拉取当前分支，补链新技能、清掉失效的软链，并同步共用约定
+  stack.py update               拉取当前分支，补链新技能、清掉失效的软链
   stack.py unlink               删除指向本克隆的软链
   stack.py status               列出各家技能目录里本仓库技能的状态
 
@@ -24,7 +24,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["paseo-owner", "setup-owner-stack"]
+OWN_SKILLS = ["paseo-owner"]
 OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/"]
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
@@ -359,9 +359,7 @@ def update() -> int:
     pulled = subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"])
     if pulled.returncode:
         return pulled.returncode
-    linked = link([])
-    synced = subprocess.run([sys.executable, str(ROOT / "skills/setup-owner-stack/sync.py")]).returncode
-    return linked or synced
+    return link([])
 
 
 def status(remove: bool = False) -> int:
