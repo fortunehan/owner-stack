@@ -13,8 +13,8 @@ P=$(command -v paseo || echo /Applications/Paseo.app/Contents/Resources/bin/pase
 command -v python3 > /dev/null || { echo "需要 python3 解析 JSON" >&2; exit 2; }
 [ $# -gt 0 ] || { echo "usage: $0 <agent id>..." >&2; exit 2; }
 SEEN=${TMPDIR:-/tmp}/paseo-owner-asks-seen
-touch "$SEEN"
-OUT=$(mktemp "${TMPDIR:-/tmp}/paseo-owner-wait.XXXXXX")
+touch "$SEEN" || { echo "写不了 $SEEN" >&2; exit 2; }
+OUT=$(mktemp "${TMPDIR:-/tmp}/paseo-owner-wait.XXXXXX") || { echo "建不了临时文件" >&2; exit 2; }
 
 # json_of status | json_of error | json_of <agent id> <seen 文件>
 # 输出前面可能有 Electron 打到 stderr 的一行日志，所以从第一个能解析的 JSON 行读起。

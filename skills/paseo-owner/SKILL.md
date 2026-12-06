@@ -78,7 +78,7 @@ pstack 的原则技能只在点名时加载，由你来点：[principles.md](pri
 
 每次派 agent 前调用 `list_profiles`（配置会在批中途变），按每个 profile 的说明（notes）挑最贴合这一步的，展开成 `create_agent` 参数；没有贴合的 profile 时停下告诉负责人，由负责人定模型。
 评审新起 agent，与实现者的会话分开，并且用另一家厂商的 profile：
-评审者的 provider 不同于实现者，尽量也不同于你自己；比的是模型出自哪家厂商，不只是 provider 名（pi 这类 provider 能接任何厂商的模型）。
+评审者的模型厂商不同于实现者，尽量也不同于你自己；看模型出自哪家，不看 provider 名（pi 这类 provider 能接任何厂商的模型）。
 没有他厂评审 profile 时停下，告诉负责人。
 
 你亲自写任务书、仓库的规划文档、规格、票面和向负责人的提问，读每次交付的 diff 并定级。

@@ -39,7 +39,8 @@ npx skills update                         # 以后更新
 协作约定是执行者一侧的默认做法：授权范围内自己定、越界才停下，交付时给出可核对的证据。
 它在 [`paseo-owner/conventions.md`](../skills/paseo-owner/conventions.md)，只给执行者看：`paseo-owner` 的实现单要求执行者动手前读它。
 它不写进任何 agent 的全局规则文件，所以不影响你在 Paseo 之外的会话。
-以前用 `setup-owner-stack` 装过约定的：在各家全局规则文件里删掉 `SHARED_RULES_START` 到 `SHARED_RULES_END` 两行标记之间的整段（含两行标记），标记以外的内容保留。
+以前用 `setup-owner-stack` 装过约定的：标记段里除了共用约定，还有 `~/.agents/rules/personal.md` 的内容。
+先把仍要的个人规则移到各家规则文件的标记段以外，再删掉 `SHARED_RULES_START` 到 `SHARED_RULES_END` 两行标记之间的整段（含两行标记）。
 
 ## 本地开发
 
