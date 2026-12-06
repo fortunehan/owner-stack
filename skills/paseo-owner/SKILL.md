@@ -92,7 +92,8 @@ pstack 的原则技能只在点名时加载，由你来点：[principles.md](pri
    与在途票改同一批共用文件的，串行，或叠在对方分支上。
 2. **派实现。** 在该工作区 `create_agent`，`labels: { ticket: <票号> }`，派单按 [brief.md](brief.md)。
    逻辑和界面都有的票：先派逻辑；你读过它的 diff 后，在**同一工作区**再派界面接着做，接口缺口在同一分支补。
-3. **等到完成或提问。** 执行者的提问不带完成通知，状态也可能仍是运行中：在后台跑 [wait-agents.sh](wait-agents.sh) `<agent id>…`，它在 `DONE` 或 `ASK` 时退出，然后结束本回合。
+3. **等到完成或提问。** 派单时保持 `notifyOnFinish: true`。执行者的提问会不会带通知没验证过，所以仍在后台跑 [wait-agents.sh](wait-agents.sh) `<agent id>…`，然后结束本回合。
+   脚本对每个 agent 跑 `paseo wait <agent id> --json`，读 JSON 的状态，不解析文字表格；在 `DONE`、`ASK` 或 `ERR` 时退出。`ERR` 时确认 Paseo 在运行后重跑。
    `ASK` 当回合用 `send_agent_prompt`（命令行 `paseo send`）答复，再接着等；脚本会打印取提问原文的命令，同一个提问只报一次。
 4. **读回报与 diff。** “完成”是待证的声明：读 diff，自己再跑本票专项，核对真实入口自验的收据；行为不变的票再跑一次基线比对。
 5. **评审。** 除琐碎改动外，每张票都派他厂评审。
