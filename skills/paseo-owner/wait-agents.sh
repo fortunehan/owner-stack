@@ -3,8 +3,8 @@
 # 在后台运行。对每个 agent 同时跑 `paseo wait <id> --json`，读 JSON 的 status，不解析文字表格。
 # 任一 agent 出结果就打印一行并退出：
 #   ASK  <id> <请求 id>  这个 agent 有没报过的提问或权限请求（paseo wait 的 status 为 permission）
-#   DONE <id> <status>   这个 agent 停下了：idle 或 error
-#   ERR  <id> <原因>     等待失败，例如 Paseo 没在运行、agent 不存在、连续读不到 permit ls
+#   DONE <id> idle       这个 agent 停下了
+#   ERR  <id> <原因>     agent 以错误结束或等待失败，例如 Paseo 没在运行、agent 不存在、连续读不到 permit ls
 # 每个提问只报一次：用 `paseo send` 答复后，提问条目仍留在 `permit ls` 里，paseo wait 会一直报 permission；
 # 报过的请求 id 记在 $SEEN（只记真正打印出来的那一个），全都报过时隔 60 秒再等，直到 agent 停下或冒出新的提问。
 # 需要 python3 解析 JSON。
@@ -16,7 +16,7 @@ SEEN=${TMPDIR:-/tmp}/paseo-owner-asks-seen
 touch "$SEEN" || { echo "写不了 $SEEN" >&2; exit 2; }
 OUT=$(mktemp "${TMPDIR:-/tmp}/paseo-owner-wait.XXXXXX") || { echo "建不了临时文件" >&2; exit 2; }
 
-# json_of status | json_of error | json_of <agent id> <seen 文件>
+# json_of status | json_of message | json_of error | json_of <agent id> <seen 文件>
 # 输出前面可能有 Electron 打到 stderr 的一行日志，所以从第一个能解析的 JSON 行读起。
 json_of() {
   python3 -c '
@@ -31,8 +31,8 @@ for line_start in [0] + [i + 1 for i, c in enumerate(text) if c == "\n"]:
         except ValueError:
             pass
 mode = sys.argv[1]
-if mode == "status":
-    print(data.get("status", "") if isinstance(data, dict) else "")
+if mode in ("status", "message"):
+    print(data.get(mode, "") if isinstance(data, dict) else "")
 elif mode == "error":
     err = data.get("error") if isinstance(data, dict) else None
     print((err.get("message") or err.get("code") or "") if isinstance(err, dict) else "")
@@ -55,7 +55,11 @@ watch() {
     status=$(printf '%s' "$res" | json_of status)
     case "$status" in
       timeout) continue ;;
-      idle|error) echo "DONE $id $status" >> "$OUT"; return ;;
+      idle) echo "DONE $id idle" >> "$OUT"; return ;;
+      error)
+        reason=$(printf '%s' "$res" | json_of message)
+        echo "ERR $id ${reason:-agent 以错误结束}" >> "$OUT"
+        return ;;
       permission)
         req=$("$P" permit ls --json 2>&1 | json_of "$id" "$SEEN")
         if [ "$req" = "!" ]; then
@@ -90,7 +94,12 @@ for id in "$@"; do
   watch "$id" &
   pids="$pids $!"
 done
-while [ ! -s "$OUT" ]; do sleep 2; done
+while [ ! -s "$OUT" ]; do
+  alive=0
+  for p in $pids; do kill -0 "$p" 2>/dev/null && alive=1; done
+  if [ "$alive" = 0 ] && [ ! -s "$OUT" ]; then echo "ERR - 所有等待进程都退出了，但没有写出结果"; exit 3; fi
+  sleep 2
+done
 first=$(head -1 "$OUT")
 echo "$first"
 case "$first" in
