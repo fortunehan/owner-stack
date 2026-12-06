@@ -88,9 +88,24 @@ pstack 的原则技能只在点名时加载，由你来点：[principles.md](pri
 
 一票一个工作区，写入单线程：同一时刻只有一个 agent 在这个工作区写。
 
+0. **定工作项。** 仓库的 origin 含 `dev.azure.com` 时，开工作区之前先定本票的工作项编号：
+   - 从 origin 解析 org 和 project（URL 解码），记进任务书的仓库事实。
+   - 负责人指定了工作项：读它的 `System.TeamProject`。
+     与仓库 project 相同，直接用它，或按 ado-track 的规则在它下面建子项。
+     不同，就在仓库 project 下新建工作项，用 `System.LinkTypes.Related` 关联到指定项，后面用新编号。
+   - 没有指定：停下来问负责人用哪个工作项，不自己新建，也不用仓库的默认编号。
+   - 新建时一次建一个；Generic Task 要填 `Custom.NatureofWork`；Area 和 Iteration 显式填写。
+   - 建完读回，确认 project、Related 关联、Area 和 Iteration 都对。
+
+   工作区分支名用 `feature/ADO-<编号>-<slug>`，ado-wid 会从分支名读出编号并记录。
+   编号与关联写进看板的状态一节。
+   仓库不在 Azure DevOps 上时跳过本步。
+   ado-wid 拒绝建分支时，照它的提示改正后重试，不绕过。
 1. **开工作区。** `create_workspace`：`isolation: worktree`，`mode: branch-off`，`baseBranch` 取远端主干（先 `git fetch`），分支名带票号。
    与在途票改同一批共用文件的，串行，或叠在对方分支上。
-2. **派实现。** 在该工作区 `create_agent`，`labels: { ticket: <票号> }`，派单按 [brief.md](brief.md)。
+2. **派实现。** 在该工作区 `create_agent`，派单按 [brief.md](brief.md)。
+   本票派出的每个 agent（实现、评审、返工、验收）都带 `labels: { ticket: <票号>, batch: <批次>, wid: <工作项编号> }`，
+   标题写成 `[ADO-<编号>] 实现`、`[ADO-<编号>] 评审`；仓库不在 Azure DevOps 上时去掉 `wid`，标题用 `[<票号>]` 开头。
    逻辑和界面都有的票：先派逻辑；你读过它的 diff 后，在**同一工作区**再派界面接着做，接口缺口在同一分支补。
 3. **等到完成或提问。** 派单时保持 `notifyOnFinish: true`。执行者的提问会不会带通知没验证过，所以仍在后台跑 [wait-agents.sh](wait-agents.sh) `<agent id>…`，然后结束本回合。
    脚本对每个 agent 跑 `paseo wait <agent id> --json`，读 JSON 的状态，不解析文字表格；在 `DONE`、`ASK` 或 `ERR` 时退出。`ERR` 时确认 Paseo 在运行后重跑。
