@@ -74,8 +74,7 @@ jobs:
             echo "### 合入后的检查"
           } >> "$BODY"
           for step in "边界:python3 .github/scripts/stack.py check" \
-                      "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
-                      "规则同步脚本:python3 .github/scripts/test_sync.py"; do
+                      "Codex 标记:python3 mirror-assets/codex-policy.py --check"; do
             label=${step%%:*}
             if output=$(${step#*:} 2>&1); then
               printf -- '- %s：通过\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"

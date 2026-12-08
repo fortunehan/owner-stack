@@ -7,7 +7,7 @@
 pstack 里有两层东西：一个 agent 怎么把一件事做好的手艺，和谁来做、按什么步骤走、用哪个模型的指挥。
 本仓库留下手艺，把指挥换成 `paseo-owner` 加 Paseo 的 Agent profile。
 
-- 自有内容只在三个路径里：`skills/paseo-owner/`、`skills/setup-owner-stack/`、`.github/`。
+- 自有内容只在两个路径里：`skills/paseo-owner/`、`.github/`。
 - 上游内容要么原样留着，要么列进下面的“不取的上游内容”整个删掉，不做局部修改。
 - 仓库里有什么，安装的人就装到什么：不想要的上游技能在这里删，不靠安装工具逐个关。
 
@@ -78,8 +78,8 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | 上游文件 | 我们的落点 | 取了什么 |
 | --- | --- | --- |
 | `skills/principle-subtract-before-you-add/SKILL.md` | `paseo-owner/SKILL.md` 成形第 3 步 | 删除排在改造之前 |
-| `skills/poteto-mode/playbooks/refactoring.md` | `core.md`“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化；`principles.md`“行为不变”行 | 动结构前先录行为基线、改完用同一份记录比对；这类票点哪几条原则 |
-| `skills/principle-explain-the-number/SKILL.md` | `core.md`“报告量出来的数字” | 数字带次数、波动和量法 |
+| `skills/poteto-mode/playbooks/refactoring.md` | `paseo-owner/conventions.md`“行为不变的改动”；`paseo-owner/brief.md` 类型表“行为不变”行；`SKILL.md` 成形第 1、4 步与一张票第 4 步；`charter.md` 验收场景与行为变化；`principles.md`“行为不变”行 | 动结构前先录行为基线、改完用同一份记录比对；这类票点哪几条原则 |
+| `skills/principle-explain-the-number/SKILL.md` | `paseo-owner/conventions.md`“报告量出来的数字” | 数字带次数、波动和量法 |
 | `skills/poteto-mode/playbooks/bug-fix.md` | `paseo-owner/brief.md` 类型表“修 bug”行 | 派单给出复现原始失败的入口与步骤 |
 | `skills/poteto-mode/playbooks/hillclimb.md` | `paseo-owner/brief.md` 类型表“用时或指标”行 | 固定量法、基线值与目标值 |
 | `skills/figure-it-out/SKILL.md` | `paseo-owner/SKILL.md` 成形第 1、3 步；`charter.md` 验收场景 | 完成标准写成可判定的前后数字；先有基线；风险最大的未知项排最前 |
