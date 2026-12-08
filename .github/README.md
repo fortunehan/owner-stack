@@ -15,7 +15,7 @@
 
 | 技能 | 作用 | 触发 |
 | --- | --- | --- |
-| [`paseo-owner`](../skills/paseo-owner/SKILL.md) | 仓库所有者：在 [Paseo](https://paseo.sh) 里把一批任务从成形推进到合入，含任务书、切票、按 Agent profile 派实现与评审、返工、批末验收与复盘 | 说“作为仓库所有者推进” |
+| [`paseo-owner`](../skills/paseo-owner/SKILL.md) | 仓库所有者：在 [Paseo](https://paseo.sh) 里由一个会话负责一个需求，从澄清、实现、他厂评审推进到 PR；多项需求时走任务书、切票、派单、返工、批末验收与复盘的批次流程。负责人会话的 profile 模板在 [profile.md](../skills/paseo-owner/profile.md) | 会话里出现要改仓库文件的需求，或说“作为仓库所有者推进” |
 | pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；原则另由 `paseo-owner` 在成形、派单、读回报时[点名](../skills/paseo-owner/principles.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
