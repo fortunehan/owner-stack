@@ -86,5 +86,6 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | `skills/interrogate/SKILL.md` | `paseo-owner/brief.md` 评审单回复 | 只认跑出来的发现，附命令与输出 |
 | `skills/poteto-mode/SKILL.md` | `paseo-owner/principles.md` | 每条原则的适用时机；回复里说明哪条原则改变了哪个决定 |
 | `skills/poteto-mode/playbooks/feature.md` | `paseo-owner/principles.md`“写进派单”的“新能力”行与成形的切票行 | 各类票点哪几条原则 |
+| `skills/poteto-mode/SKILL.md` | `paseo-owner/SKILL.md`“开场检查”第 1 步与“单任务” | 一个会话负责到底、按需派子代理；第一条消息先复述目标和最小改动；大量阅读交给子代理，主线只留结论；派出的 agent 默认新起，带原派单、后来的指示和上一个的报告，状态搬不走时才续用 |
 
 从上游新取用一条做法时，在表里加一行。
