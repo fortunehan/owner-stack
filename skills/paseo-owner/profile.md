@@ -1,4 +1,4 @@
-# 任务负责人 profile
+# Captain profile
 
 Paseo 里负责人会话用的 Agent profile 模板。
 改这里，再把对应字段复制到 `~/.paseo/config.json` 的 `daemon.agentProfiles`；两处不一致时以这里为准。
@@ -6,7 +6,7 @@ Paseo 里负责人会话用的 Agent profile 模板。
 ## name
 
 ```text
-任务负责人
+Captain
 ```
 
 ## systemPrompt
