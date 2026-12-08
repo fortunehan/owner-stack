@@ -28,5 +28,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - run: python3 --version
       - run: python3 .github/scripts/stack.py check
