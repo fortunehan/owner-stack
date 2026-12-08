@@ -20,12 +20,13 @@ jobs:
       - name: Codex 的仅手动触发标记
         run: python3 mirror-assets/codex-policy.py --check
 
-  macos-system-python:
-    # macOS 自带的 python3 是 3.9，普通用户跑 stack.py 用的就是它
-    runs-on: macos-latest
+  python-3-9:
+    # macOS 自带的 python3 是 3.9，普通用户跑 stack.py 用的就是它；容器避开 macOS runner 的排队
+    runs-on: ubuntu-latest
+    container: python:3.9
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - run: /usr/bin/python3 --version
-      - run: /usr/bin/python3 .github/scripts/stack.py check
+      - run: python3 --version
+      - run: python3 .github/scripts/stack.py check
