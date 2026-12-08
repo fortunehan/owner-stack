@@ -11,12 +11,13 @@ pstack 的原则各是一个技能，只在点名时才加载；在 pstack 里�
 | --- | --- |
 | 成形：新需求要并进已有设计 | `redesign-from-first-principles` |
 | 成形：没有先例的交互或架构决定 | `exhaust-the-design-space`；涉及产品取舍时加 `experience-first` |
+| 单任务开场：查在途冲突 | `separate-before-serializing-shared-state` |
 | 成形：画改动地图、切票 | `foundational-thinking`（骨架和数据结构先定）、`separate-before-serializing-shared-state`（并行票会不会写同一处） |
 | 成形：排先后 | `subtract-before-you-add`、`sequence-verifiable-units`；分阶段的重写或迁移加 `outcome-oriented-execution` |
 | 想就可逆的事请示负责人 | `never-block-on-the-human` |
 | 读回报与 diff | `prove-it-works`、`test-behavior-not-implementation`；回报里有量出来的数字时加 `explain-the-number` |
 | 返工两轮栽在同一处 | `attack-the-premise` |
-| 上下文快满：大输出、长文件、反复读 | `guard-the-context-window` |
+| 上下文快满：大输出、长文件、反复读；单任务里要不要派调研子代理 | `guard-the-context-window` |
 | 复盘：同一句叮嘱写了第二遍 | `encode-lessons-in-structure` |
 
 ## 写进派单
