@@ -5,9 +5,31 @@ import sys
 from pathlib import Path
 
 
+def git_at(root, *args):
+    output = subprocess.check_output(['git', '--no-optional-locks', '-C', root, *args])
+    return output.decode(errors='surrogateescape').rstrip('\n')
+
+
+def check_clean(root):
+    if git_at(root, 'status', '--porcelain', '--untracked-files=all', '--ignored', '--ignore-submodules=none'):
+        sys.exit(f'工作树含修改、未跟踪或忽略文件：{root}')
+    for entry in git_at(root, 'ls-files', '--stage', '-z').split('\0'):
+        if not entry.startswith('160000 '):
+            continue
+        metadata, name = entry.split('\t', 1)
+        module = root / name
+        if module.is_symlink():
+            sys.exit(f'子模块路径是软链：{module}')
+        if not module.exists() or not any(module.iterdir()):
+            continue
+        if not (module / '.git').exists() or git_at(module, 'rev-parse', 'HEAD') != metadata.split()[1]:
+            sys.exit(f'子模块目录非空但未初始化或版本不符：{module}')
+        check_clean(module)
+
+
 def check(work, target, commit):
     def git(*args):
-        return subprocess.check_output(['git', '--no-optional-locks', '-C', work, *args], text=True).rstrip('\n')
+        return git_at(work, *args)
 
     if not work.is_absolute() or work.resolve() != Path(git('rev-parse', '--show-toplevel')).resolve():
         sys.exit('需要工作树根目录的绝对路径')
@@ -18,14 +40,7 @@ def check(work, target, commit):
     ref = git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', target)
     if not ref.startswith('refs/remotes/'):
         sys.exit('需要已刷新的远端主干引用')
-    status = ('status', '--porcelain', '--untracked-files=all', '--ignored', '--ignore-submodules=none')
-    if git(*status):
-        sys.exit('工作树含修改、未跟踪或忽略文件')
-    for line in git('submodule', 'status', '--recursive').splitlines():
-        if not line.startswith(' '):
-            sys.exit('子模块未初始化或版本不符')
-    git('submodule', 'foreach', '--quiet', '--recursive',
-        'changes=$(git --no-optional-locks status --porcelain --ignored --untracked-files=all --ignore-submodules=none) && test -z "$changes"')
+    check_clean(work)
     base = git('rev-parse', '--verify', ref)
     if git('merge-tree', '--write-tree', base, commit) != git('rev-parse', base + '^{tree}'):
         sys.exit('合回远端主干会改变内容')
