@@ -1,0 +1,17 @@
+# Paseo
+
+先按 `paseo` 技能核实目标 Host、主仓库 Project 和已存在的 Workspace。
+记录 serverId、projectId、workspaceId、agentId；命令始终使用同一 daemon，本机非默认目录显式设置 `PASEO_HOME`。
+每次派单前重新 `list_profiles`，按 notes 选择角色，展开为 `create_agent` 参数并带 `labels: { ticket: <票号> }`。
+没有 MCP 时用 `paseo run --workspace <id> --label ticket=<票号> --provider <提供方> --model <模型> --no-wait --json <任务>`；CLI 可连接不代表能读 Profile，缺选人依据时请负责人定。
+
+获准建树时用 `create_workspace` 的 `isolation: worktree`、`mode: branch-off`，`baseBranch` 指向已核实的基线。
+外部工作树优先走 `paseo workspace create --isolation local --path <目录>`，确认插件正在该 Host 运行，否则显式传 `--project <主项目ID>`。
+0.21.1 的本机 MCP `create_workspace` 目录路径绕过插件，必须显式指定主项目或改用 CLI。
+
+后台运行 `python3 <技能目录>/scripts/wait_agents.py <完整ID>…`；`--once` 只取一次快照。
+出现 `ASK` 或 `PERMIT` 时读 `paseo logs <id> --json` 和 `paseo permit ls --json`，区分问题和权限，按授权答复后核对是否生效。
+提问可在运行中出现，答复后条目也可能滞留；按请求 ID 对账，不能看到过就忽略，也不要重复答复。
+`ERR`、非零退出或未知状态先核实；连续四次空闲只报 `IDLE`，不认作完成。
+用本轮日志中的最终答复作唯一收据；保存后才向原人 `paseo send`，独立评审和验收另开会话。
+只归档获准的 Workspace，托管工作树可能被删除，外部树可能保留；不顺手归档主控或删除分支。

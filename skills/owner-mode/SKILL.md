@@ -1,7 +1,6 @@
 ---
-name: paseo-owner
-description: 在 Paseo 里作为仓库所有者推进一批需求，负责成形、派单、评审返工、验收和交接。收到派单的执行者不用。
-compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行）和已配置的 Agent profile。
+name: owner-mode
+description: 用户要求作为仓库所有者推进或接手一批需求时使用，负责成形、派单、独立评审、返工、验收和交接。普通编码、收到单票派单或仅咨询安装时不用。
 ---
 
 # 仓库所有者
@@ -12,9 +11,8 @@ compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行�
 
 ## 成形
 
-开批先只读调查，按[任务书](charter.md)核对仓库事实、开工条件和本批授权。
+开批先只读调查，按[任务书](assets/charter.md)核对仓库事实、开工条件和本批授权。
 你亲自写任务书，把已经决定的约束、能查证的现状与可推翻的设想分开。
-需要第二意见时用 `paseo-advisor`，方向不清、需要两份独立分析时用 `paseo-committee`。
 
 1. **从终点倒推。** 每个目标都要有能判定成败的真实操作或前后对照。
    要比较的证据在改动前留存，包括无法事后补拍的页面、产物和环境条件。
@@ -32,23 +30,27 @@ compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行�
 
 ## 组织执行
 
-任务书、看板、派单和收据放批次目录，文件名带票号、用途和轮次。
-你维护规格、规划和票面，在途改动及时提交到本票工作树。
-接手已有批次时先读看板，按[交接](#验收与交接)核对实际进度再续做。
+从目标仓库运行 `python3 <技能目录>/scripts/batch.py`，用 [批次脚本](scripts/batch.py) 管理平台绑定和原始证据。
+任务书、看板、派单和收据放在它输出的目录，文件名带票号、用途和轮次。
+
+- 续批先 `show <批次>`，按原平台读看板和[交接](#验收与交接)记录；旧 `.paseo-owner` 批次原地续做。
+  绑定缺失、任务 ID 不明或派单超时，先查原任务，不能确认旧写入者已停止就不重派。
+  中途换平台须先停派、保全提交与未提交内容、收据和阻塞项，再经授权开关联批次。
+- 新批用 `start <批次>`，从当前克隆、个人 Git 偏好依次选择；本批明示时加 `--platform paseo|rex`，不改偏好。
+  两层均未设时只采信唯一且已核实的宿主，无法判断就在首次派单前问一次；安装过技能不是宿主证据。
+- 只读选中的[平台说明：Paseo](references/paseo.md)或 [Rex](references/rex-pack.md)。
+  派单前核实目标、权限和角色，缺项不自动换平台、安装工具或扩大权限。
+  先记派单意图，再记原生 ID；在续发、重试或清理前按[收据说明](references/receipts.md)保全当轮原文。
 
 - **工作区。** 先查同票在途分支和 PR，避免重复开工。
   一票一个工作区，同一时刻只有一个写入者。
-  先 `git fetch`，再用 `create_workspace`（`isolation: worktree`、`mode: branch-off`），`baseBranch` 取远端主干或已约定的前置分支，分支名带票号。
+  先 `git fetch`，从远端主干或约定的前置提交开工，核对工作目录、分支和基线。
   按仓库要求初始化依赖和子模块。
 - **分工。** 自己做能省去交接的小改；需要并行或独立视角时派单。
   默认同时在途约两张实现票，按写入冲突、评审能力和全量排队情况调整。
-  对设计取舍、反复失败或易漏的风险，按需查[原则索引](principles.md)。
-- **派单。** 实现、返工、独立评审和验收各取[派单模板](brief.md)对应一节。
-  每次派人前重新 `list_profiles`，按 notes 选合适的 profile，展开成 `create_agent` 参数，带 `labels: { ticket: <票号> }`；没有匹配项时由负责人定模型。
-  工具用法见 `paseo` 技能，没有 MCP 时用对应的 `paseo` 命令行。
-- **等待。** 提问可能仍显示运行中且没有完成通知。
-  后台运行 [wait-agents.sh](wait-agents.sh) `<agent id>…`，等 `ASK` 或 `DONE`。
-  `ASK` 按脚本提示读原文，当回合用 `send_agent_prompt` 或 `paseo send` 答复，再接着等；`DONE` 读回报确认是否真的交付。
+  对设计取舍、反复失败或易漏的风险，按需查[原则索引](references/principles.md)。
+- **派单。** 实现、返工、独立评审和验收各取[派单模板](assets/brief.md)对应一节，明确允许的写入、提交权限和唯一回报位置。
+  及时处理提问，单独裁定权限；等待结束、空闲或报告存在都不代表达标。
 
 ## 核对交付
 
@@ -72,7 +74,7 @@ compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行�
 
 ## 验收与交接
 
-派独立验收者在实际交付版本上按[验收单](brief.md#验收单)走完原场景并自由探索。
+派独立验收者在实际交付版本上按[验收单](assets/brief.md#验收单)走完原场景并自由探索。
 共享环境停启或重置前，先告知会丢失的手工内容并确认授权。
 你核对收据；有修复时复验受影响的结论，保留其余仍适用的证据。
 
@@ -84,18 +86,8 @@ compatibility: 需要 Paseo（会话里有它的 MCP 工具或 paseo 命令行�
 
 **归档**只适用于已合入且获准清理的票。
 先确认无人使用，保全收据、忽略文件和子模块中的未交付内容，再核对工作树干净且合回远端主干不会改变其内容。
-把 `worktree` 设为该票工作树的绝对路径，`main` 设为远端主干引用（如 `origin/main`），任一步失败就保留现场：
-
-```bash
-test -n "$worktree" && test -n "$main" &&
-  git -C "$worktree" fetch origin &&
-  changes=$(git -C "$worktree" status --porcelain) && test -z "$changes" &&
-  merged=$(git -C "$worktree" merge-tree --write-tree "$main" HEAD) &&
-  target=$(git -C "$worktree" rev-parse "$main^{tree}") && test "$merged" = "$target"
-```
-
-通过后只对该票 `archive_workspace`，按授权清理分支并更新看板。
-归档会删除工作树并保留分支；归档你自己的 agent 会连带归档所有子 agent。
+刷新远端后运行[归档检查](scripts/archive_check.py) `python3 <技能目录>/scripts/archive_check.py <工作树绝对路径> origin/main <交付完整SHA>`。
+任一步失败就保留现场；通过也只说明内容可合回，按平台的实际删除范围另核对授权并更新看板。
 
 **复盘**在看板留下目标差距、负责人不得不介入的原因、可避免的返工和验收才发现的问题，以及值得沿用的自主改进。
 需要计数时从原单和日志按触发原因核对，区分执行者请示与负责人裁定。
