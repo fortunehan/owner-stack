@@ -11,14 +11,14 @@ disable-model-invocation: true
 
 ## 有参数：协作平台
 
-在目标仓库运行 `python3 <技能目录>/scripts/setup.py <参数>`，用[设置脚本](scripts/setup.py)执行对应操作，结束后返回，不运行 `sync.py`。
+运行 `python3 <技能目录>/scripts/setup.py <参数>`，用[设置脚本](scripts/setup.py)执行对应操作，结束后返回，不运行 `sync.py`。
 
 - `status` 只读显示新批偏好及来源、工具路径、连接和可选插件状态，不能证明当前会话有角色、权限或正确的派单目标。
 - `init paseo` 或 `init rex` 只检查选中平台，按[安装说明](references/install.md)列出缺口、来源、作用范围和撤销方式。
   确认具体安装项及目标后才加 `--apply`，不改变偏好。
-- `use paseo|rex --repo|--global` 或 `reset --repo|--global` 只改指定层的 `ownerStack.platform`。
-  `--repo` 对当前克隆及关联工作树生效，优先于 `--global`，清除后恢复继承。
-  用户没明确要持久化就只对本批选择；要持久化但范围不明时先问。
+- `use paseo` 或 `use rex` 为所有工程设置新批次的默认平台，`reset` 清除默认值。
+  只读写 Git 全局配置文件中的 `ownerStack.platform`，忽略仓库和引入文件中的同名设置，不删除它们。
+  只为本批指定平台时不改全局偏好。
 
 ## 无参数：同步共用约定
 

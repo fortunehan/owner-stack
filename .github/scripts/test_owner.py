@@ -67,25 +67,33 @@ class OwnerTest(unittest.TestCase):
     def test_defaults_and_binding(self):
         setup = (sys.executable, SETUP)
         batch = (sys.executable, TOOLS / 'batch.py')
-        self.call(*setup, 'use', 'paseo', '--global')
-        self.call(*setup, 'use', 'rex', '--repo')
-        self.assertIn('rex', self.call(*batch, 'start', 'one'))
-        self.assertIn('paseo', self.call(*batch, 'start', 'two', '--platform', 'paseo'))
-        self.call(*setup, 'reset', '--repo')
-        self.call(*setup, 'reset', '--repo')
-        self.assertIn('paseo', self.call(*batch, 'start', 'three'))
-        self.assertIn('rex', self.call(*batch, 'show', 'one'))
+        other = self.home / 'other'
+        self.call('git', 'clone', '-q', '--local', '--no-hardlinks', ROOT, other)
+        self.call('git', 'config', '--local', 'ownerStack.platform', 'paseo')
+        self.call(*setup, 'use', 'rex', cwd=self.home)
+        self.assertIn('默认: rex', self.call(*setup, 'status'))
+        for repo in (self.repo, other):
+            self.assertTrue(self.call(*batch, 'start', 'one', cwd=repo).startswith('rex '))
+        self.assertTrue(self.call(*batch, 'start', 'two', '--platform', 'paseo').startswith('paseo '))
+        self.call(*setup, 'use', 'paseo', cwd=other)
+        self.assertTrue(self.call(*batch, 'start', 'three').startswith('paseo '))
+        self.assertTrue(self.call(*batch, 'show', 'one').startswith('rex '))
         self.call(*batch, 'start', 'one', '--platform', 'paseo', ok=False)
         self.call(*batch, 'start', '../bad', ok=False)
         (self.repo / '.paseo-owner/old').mkdir(parents=True)
         self.assertIn('paseo', self.call(*batch, 'show', 'old'))
         self.call(*batch, 'start', 'old', ok=False)
-        self.call(*setup, 'reset', '--global')
+        self.call(*setup, 'reset')
+        self.call(*setup, 'reset')
+        self.assertIn('默认: 未设置', self.call(*setup, 'status'))
+        self.assertEqual(self.call('git', 'config', '--local', '--get', 'ownerStack.platform').strip(), 'paseo')
         self.call(*batch, 'start', 'unset', ok=False)
-        self.call('git', 'config', '--add', 'ownerStack.platform', 'bad')
+        self.call('git', 'config', '--global', '--add', 'ownerStack.platform', 'bad')
         self.call(*batch, 'start', 'bad', ok=False)
-        self.call('git', 'config', '--add', 'ownerStack.platform', 'rex')
-        self.call(*setup, 'use', 'paseo', '--repo', ok=False)
+        self.call('git', 'config', '--global', 'ownerStack.platform', 'paseo')
+        self.call('git', 'config', '--global', '--add', 'ownerStack.platform', 'rex')
+        self.call(*setup, 'use', 'paseo', ok=False)
+        self.call(*setup, 'status', ok=False)
         self.call(*batch, 'start', 'conflict', ok=False)
 
     def test_setup_preview(self):
@@ -94,10 +102,15 @@ class OwnerTest(unittest.TestCase):
         before = config.read_bytes()
         for args in [('status',), ('init', 'paseo'), ('init', 'rex')]:
             self.call(*setup, *args)
-        self.call(*setup, 'use', 'rex', ok=False)
+        for flag in ('--global', '--repo'):
+            self.call(*setup, 'use', 'rex', flag, ok=False)
+            self.call(*setup, 'reset', flag, ok=False)
         self.assertEqual(config.read_bytes(), before)
         self.assertFalse((self.home / '.gitconfig').exists())
         self.assertFalse((self.home / '.local').exists())
+        self.call(*setup, 'use', 'rex')
+        self.assertEqual(self.call('git', 'config', '--global', '--get', 'ownerStack.platform').strip(), 'rex')
+        self.assertEqual(config.read_bytes(), before)
 
     def test_standalone_receipt(self):
         work = self.home / 'ticket'

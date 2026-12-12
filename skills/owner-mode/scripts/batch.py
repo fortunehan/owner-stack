@@ -17,19 +17,15 @@ def component(name):
 
 
 def preference():
-    result = subprocess.run(['git', 'config', '-z', '--show-scope', '--get-all', 'ownerStack.platform'],
+    result = subprocess.run(['git', 'config', '--global', '--no-includes', '-z', '--get-all', 'ownerStack.platform'],
                             capture_output=True, text=True)
     if result.returncode == 1:
         sys.exit('未设置平台。核实本批选择或唯一可信宿主后传 --platform。')
     result.check_returncode()
-    values = {}
-    fields = result.stdout.split('\0')[:-1]
-    for offset in range(0, len(fields), 2):
-        scope, value = fields[offset:offset + 2]
-        if scope not in ('global', 'local') or scope in values or value not in ('rex', 'paseo'):
-            sys.exit('平台偏好无效或冲突，请检查 git config --show-origin --show-scope --get-all ownerStack.platform')
-        values[scope] = value
-    return values.get('local') or values['global']
+    values = result.stdout.split('\0')[:-1]
+    if len(values) != 1 or values[0] not in ('rex', 'paseo'):
+        sys.exit('全局平台偏好无效或冲突，请检查 git config --global --get-all ownerStack.platform')
+    return values[0]
 
 
 def exclude_batches(root):

@@ -45,14 +45,15 @@ npx skills update                         # 以后更新
 ```text
 /setup-owner-stack status
 /setup-owner-stack init rex
-/setup-owner-stack use rex --global
-/setup-owner-stack use paseo --repo
+/setup-owner-stack use rex
+/setup-owner-stack use paseo
 /owner-mode 这批用 Rex，作为仓库所有者推进 #123
-/setup-owner-stack reset --repo
+/setup-owner-stack reset
 ```
 
-`init` 先预览，确认后才安装；`use` 和 `reset` 只动指定层 Git 偏好，不同步规则、不启停插件、不迁移在途任务。
-续批看原绑定，新批按本批明示、当前克隆、个人偏好、唯一可信宿主的顺序选择，不明确时先问。
+`init` 先预览，确认后才安装；`use` 和 `reset` 只设置或清除所有工程共用的默认平台，不同步规则、不启停插件、不迁移在途任务。
+旧的仓库级 `ownerStack.platform` 不再生效，也不会被删除。
+续批看原绑定，新批按本批明示、全局默认、唯一可信宿主的顺序选择，不明确时先问。
 详见[安装与撤销](../skills/setup-owner-stack/references/install.md)和[可选的 Paseo 工作树归组插件](../plugins/paseo-worktree-project/README.md)。
 
 ### 装共用约定

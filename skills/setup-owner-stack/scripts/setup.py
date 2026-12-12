@@ -22,39 +22,35 @@ def read(*args):
     return subprocess.check_output(args, text=True, timeout=30, stderr=subprocess.PIPE).strip()
 
 
-def config(*flags):
-    result = subprocess.run(['git', 'config', '-z', *flags, '--get-all', KEY], capture_output=True, text=True)
+def config():
+    result = subprocess.run(['git', 'config', '--global', '--no-includes', '-z', '--show-origin', '--get-all', KEY],
+                            capture_output=True, text=True)
     if result.returncode == 1:
-        return []
+        return None, None
     if result.returncode:
         sys.exit(result.stderr)
-    return result.stdout.split('\0')[:-1]
+    fields = result.stdout.split('\0')[:-1]
+    if len(fields) != 2:
+        sys.exit('全局平台偏好有多个值，请检查 git config --global --get-all ownerStack.platform')
+    return fields
 
 
 def defaults():
-    rows = config('--show-origin', '--show-scope')
-    print('新批偏好（不改变在途绑定）:')
-    values = {}
-    for offset in range(0, len(rows), 3):
-        scope, origin, value = rows[offset:offset + 3]
-        print(scope, origin, ascii(value))
-        if scope not in ('global', 'local') or value not in PLATFORMS or scope in values:
-            sys.exit('偏好无效或同层冲突，先按来源修正')
-        values[scope] = value
-    print('默认:', values.get('local') or values.get('global') or '未设置')
+    origin, value = config()
+    if origin:
+        print('全局配置来源:', origin)
+        if value not in PLATFORMS:
+            sys.exit('全局平台偏好无效，请用 use 或 reset 修正')
+    print('新批次全局默认:', value or '未设置')
 
 
 def change(args):
-    scope = '--local' if args.repo else '--global'
-    before = config(scope, '--includes')
-    after = [args.platform] if args.command == 'use' else []
-    print(scope, KEY, before, '->', after)
+    before = config()[1]
+    after = args.platform if args.command == 'use' else None
     if before != after:
-        if len(before) > 1 or before != config(scope, '--no-includes'):
-            sys.exit('同层有多个来源或来自 include，请按来源修正')
-        flags = [KEY, args.platform] if after else ['--unset', KEY]
-        subprocess.run(['git', 'config', scope, *flags], check=True)
-        if config(scope, '--includes') != after:
+        flags = [KEY, after] if after else ['--unset', KEY]
+        subprocess.run(['git', 'config', '--global', *flags], check=True)
+        if config()[1] != after:
             sys.exit('写后校验失败，请核对 Git 配置来源')
     defaults()
 
@@ -126,13 +122,8 @@ def rex(apply):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
-    for name in ('use', 'reset'):
-        command = commands.add_parser(name)
-        if name == 'use':
-            command.add_argument('platform', choices=PLATFORMS)
-        scope = command.add_mutually_exclusive_group(required=True)
-        scope.add_argument('--repo', action='store_true')
-        scope.add_argument('--global', action='store_true')
+    commands.add_parser('use').add_argument('platform', choices=PLATFORMS)
+    commands.add_parser('reset')
     status = commands.add_parser('status')
     init = commands.add_parser('init')
     for command in (status, init):
