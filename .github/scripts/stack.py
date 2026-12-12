@@ -25,7 +25,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 OWN_SKILLS = ["paseo-owner"]
-OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/"]
+OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "AGENTS.md"]
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
 SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".mjs", ".cjs", ".js", ".ts", ".rb", ".pl", ".ps1"}

@@ -1,0 +1,19 @@
+# owner-stack
+
+本仓库是个人 fork，只有所有者一人改。
+怎么维护、怎么跟上游见 [.github/README.md](.github/README.md) 的“本地开发”和 [.github/UPSTREAM.md](.github/UPSTREAM.md)；这里写 agent 自己要做的判断。
+
+## 直接进 main 还是开 PR
+
+默认直接提交到 `main` 并推送，不开 PR。
+有下面任一情况时开 PR，CI 通过后再合入：
+
+- 改了脚本或 CI 检查的东西：`.github/` 下的脚本与工作流、`mirror-assets/` 下的脚本、技能里的脚本（如 `wait-agents.sh`）。
+- 一次改动跨多个技能，或希望以后能整组回滚。
+- 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
+
+上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
+拿不准属于哪类时，开 PR。
+
+两种方式都在工作树里改，克隆留在 `main`，提交前跑 `python3 .github/scripts/stack.py check`。
+直接进 `main` 时，在工作树的分支上提交，再把 `main` 快进到这个提交并推送，然后用 `git branch -d` 删掉该分支和它的工作树。
