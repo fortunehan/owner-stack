@@ -16,4 +16,5 @@
 拿不准属于哪类时，开 PR。
 
 两种方式都在工作树里改，克隆留在 `main`，提交前跑 `python3 .github/scripts/stack.py check`。
+从 `origin/main` 开工作树分支时加 `--no-track`：本机 `push.default` 是 `upstream`，分支跟踪着 `origin/main` 时，`git push origin <分支>` 会直接推到 `main`。
 直接进 `main` 时，在工作树的分支上提交，再把 `main` 快进到这个提交并推送，然后用 `git branch -d` 删掉该分支和它的工作树。
