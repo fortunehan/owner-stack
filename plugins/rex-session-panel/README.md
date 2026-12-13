@@ -1,0 +1,57 @@
+# Rex 会话面板快捷键
+
+在 Rex 里按 `⇧⌘J`，在当前窗口上方开一个浮层运行 `rex-pack view`，按 `q` 或 `Esc` 关闭。
+面板列出当前 Rex 会话里派出的子会话，按工作区分组，带分支、提交、未提交改动、PR 或 MR 以及 CI 状态。
+下半部分有四页，分别显示任务和后续追加、报告、动态、批次材料。
+面板只读，回车跳到子会话窗格或在浏览器打开 PR，审批、答复、追加或取消仍走原来的流程。
+
+## 安装
+
+需要带 `view` 子命令的 rex-pack（`rex-pack view --help` 能打印帮助）。
+在 `~/.config/rex/init.lua` 加入下面这一行，路径换成本仓库的实际位置。
+
+```lua
+dofile("/path/to/owner-stack/plugins/rex-session-panel/init.lua").setup()
+```
+
+运行 `rex config check && rex config reload` 检查并加载配置。
+用 `rex keymap` 核对 `session_panel` 绑定。
+在 Rex 终端里也可以直接运行 `rex-pack view --materials '.owner-mode/*'`，加 `--once` 只打印一次。
+
+## 选项
+
+`setup` 接受一个表，三项都可省略。
+
+| 选项 | 默认值 | 作用 |
+| --- | --- | --- |
+| `key` | `"shift+cmd+j"` | 快捷键 |
+| `materials` | `{ ".owner-mode/*" }` | 相对主仓根目录的批次目录。只要有文件提到所选任务 ID，就列出同目录的文件，命中的排在前面 |
+| `bin` | 会话所在机器的 `~/.local/bin/rex-pack` | rex-pack 的命令，按参数拆成列表，用来指向另一份构建 |
+
+也可以用 `bin` 指向本地构建。
+
+```lua
+dofile("/path/to/owner-stack/plugins/rex-session-panel/init.lua").setup({
+  bin = { "/opt/homebrew/bin/node", "/path/to/rex-pack/dist/cli.js" },
+})
+```
+
+## 按键
+
+| 键 | 作用 |
+| --- | --- |
+| `↑` `↓` 或 `k` `j` | 选工作区或子会话 |
+| `Enter` | 选中子会话时跳到它的窗格，选中工作区时在浏览器打开 PR |
+| `Tab` 或 `1`-`4` | 切换任务、报告、动态、材料四页 |
+| `[` `]` | 报告页翻看其他轮，材料页选文件 |
+| `PgUp` `PgDn` | 滚动下半部分 |
+| `o` | 打开当前页的文件（任务书、报告、选中的材料） |
+| `y` | 复制任务 ID，选中工作区时复制它的路径 |
+| `r` | 立刻重新查询 PR 和 CI |
+| `q` 或 `Esc` | 关闭 |
+
+## 说明
+
+PR 和 CI 通过 `gh`（origin 在 github.com）或 `glab`（其他地址）查询，每分钟刷新一次，本地状态每 2 秒刷新一次。
+只挂在 Gitee 上的 PR 不查，显示为没有 PR。
+没装或没登录这两个工具时，面板其余部分照常显示。

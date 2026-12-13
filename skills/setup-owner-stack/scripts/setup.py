@@ -13,8 +13,8 @@ from pathlib import Path
 KEY = 'ownerStack.platform'
 PLATFORMS = ('paseo', 'rex')
 PACK = 'https://github.com/lideming0815/rex-pack.git'
-PIN = '4c1cdc42785a51e0c1372db5cb84f23ccdfc663a'
-TREE = '3d12bbb703208c2b93fbb5fcb3f4da5c63d797f2'
+PIN = '06e01859c23a9908f685538e176f22740bc50f78'
+TREE = '9ae4402951854020df4519cca0d20cbc0395ada4'
 MODULE = Path(__file__).resolve().parents[3] / 'plugins/rex-pack'
 PLUGIN = 'owner-worktree-project'
 
