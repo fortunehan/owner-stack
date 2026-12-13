@@ -26,6 +26,13 @@ jobs:
         with:
           node-version: 24
       - run: node --test .github/scripts/test_worktree.mjs
+      - name: 依赖插件的图逻辑
+        run: node --test plugins/owner-dependencies/test/*.test.ts
+      - name: 依赖插件的类型检查
+        working-directory: plugins/owner-dependencies
+        run: |
+          npm ci
+          npm run typecheck
 
   python-3-9:
     # macOS 自带的 python3 是 3.9，普通用户跑 stack.py 用的就是它；容器避开 macOS runner 的排队
