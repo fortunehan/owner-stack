@@ -10,6 +10,7 @@
 0.21.1 的本机 MCP `create_workspace` 目录路径绕过插件，必须显式指定主项目或改用 CLI。
 
 后台运行 `python3 <技能目录>/scripts/wait_agents.py <完整ID>…`；`--once` 只取一次快照。
+它读 `paseo ls --json` 的 `status`、`waitingOn` 和可选的 `backgroundWork.count`，以及 `paseo permit ls --json` 的 `agentId`、`id`、`name`；Paseo 升级后先核对这些字段。
 出现 `ASK` 或 `PERMIT` 时读 `paseo logs <id> --json` 和 `paseo permit ls --json`，区分问题和权限，按授权答复后核对是否生效。
 提问可在运行中出现，答复后条目也可能滞留；按请求 ID 对账，不能看到过就忽略，也不要重复答复。
 `ERR`、非零退出或未知状态先核实；连续四次空闲只报 `IDLE`，不认作完成。

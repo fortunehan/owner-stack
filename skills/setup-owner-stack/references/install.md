@@ -31,6 +31,8 @@ paseo plugin ls owner-worktree-project --home "$home" --json
 构建后调用 `install-cli` 固定 Node，安装到 `~/.local/bin/rex-pack` 并把配套技能链接到 `~/.agents/skills/rex-pack`。
 不改 shell 配置、全局默认 Playbook 或现有安装；已有安装先检查命令实际指向和 `rex-pack --help` 是否支持 `workers --configured`。
 旧版本不认识角色字段时先升级，不要写入不兼容的配置。
+升级沿用同一条命令：启动器和技能链接都指向本脚本装的旧版本目录时，`init rex` 预览会写明“升级”，`--apply` 构建新目录后原地更新启动器并改指技能链接，旧目录保留。
+其他来源的 rex-pack 不接管，仍按上一条手动处理；回退到旧版时把启动器和技能链接指回保留的旧目录。
 回滚只移除确认属于本次的启动器、技能链接和预览列出的版本目录，保留任务、报告和用户配置。
 
 个人角色不进仓库，切换平台不改写任一端的配置。

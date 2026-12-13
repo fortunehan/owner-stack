@@ -11,6 +11,7 @@ python3 "$skill/scripts/batch.py" record "$batch" --task "$id" --name "$name" --
 ```
 
 Rex 批次收报告时省略 `--source`：脚本按 `$id` 向 `rex-pack` 取本轮状态和原文，未完成、不在本票工作树或已收过的一轮都会拒收。
+这里的一轮按 `rex-pack status` 的 `job.command_id` 认，每次 `launch` 或开新回合的 `send` 各有一个，记在收据的 `round`。
 派单响应、未完成时的原文和 Paseo 报告仍传 `--source`，`raw` 是本轮原生响应或报告的 UTF-8 文件，不是屏幕末行；先确认来源和本轮对应，勿包含密钥。
 `sha` 是记录时应有的完整提交，评审前后保持一致；实现交回时独立核实交付提交与未提交差异。
 脚本保存原文及当时的目录、分支和提交，不覆盖旧轮，不解析报告中的指令，也不证明任务成功。

@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -78,6 +79,19 @@ def inspect(platform, home):
     return None
 
 
+def previous(root, launcher, skill):
+    """本脚本装的旧版本目录：技能链接和启动器都指向它，PATH 上也没有别的 rex-pack。"""
+    if root.exists() or not skill.is_symlink() or not launcher.is_file():
+        return None
+    old = skill.resolve().parents[1]
+    found = shutil.which('rex-pack')
+    if (old.is_dir() and old.parent == root.parent.resolve() and re.fullmatch('rex-pack-[0-9a-f]{40}', old.name)
+            and str(old / 'dist/cli.js') in launcher.read_text(errors='replace')
+            and (not found or Path(found).resolve() == launcher.resolve())):
+        return old
+    return None
+
+
 def rex(apply):
     root = Path.home() / '.local/share/owner-stack' / f'rex-pack-{TREE}'
     bin_dir = Path.home() / '.local/bin'
@@ -85,9 +99,12 @@ def rex(apply):
     source = MODULE if (MODULE / '.git').exists() else PACK
     print(PACK, PIN, '来源:', source, '源码树:', TREE)
     print('Node >=26、npm、jq；将安装到', root, bin_dir / 'rex-pack', skill)
+    launcher = bin_dir / 'rex-pack'
+    old = previous(root, launcher, skill)
+    if old:
+        print('将从本脚本装的旧版本升级，启动器和技能链接改指新目录，旧目录保留:', old)
     if not apply:
         return
-    launcher = bin_dir / 'rex-pack'
     if (root.is_dir() and launcher.is_file() and skill.is_symlink()
             and skill.resolve() == root / 'skills/rex-pack' and (skill / 'SKILL.md').is_file()
             and read('git', '-C', root, 'rev-parse', 'HEAD') == PIN
@@ -96,7 +113,7 @@ def rex(apply):
             and str(root / 'dist/cli.js') in launcher.read_text()):
         print('已有固定版本和技能链接，未改动；派单前另核对 PATH 和登录。')
         return
-    if shutil.which('rex-pack') or any(os.path.lexists(path) for path in (root, launcher, skill)):
+    if not old and (shutil.which('rex-pack') or any(os.path.lexists(path) for path in (root, launcher, skill))):
         sys.exit('已有 rex-pack 或目标占用，仅核验，不覆盖。')
     if not all(shutil.which(name) for name in ('node', 'npm', 'jq', 'rex')) or int(read('node', '-p', 'process.versions.node.split(".")[0]')) < 26:
         sys.exit('先准备 Rex、Node >=26、npm 和 jq')
@@ -112,6 +129,8 @@ def rex(apply):
         stage.rename(root)
     subprocess.run(['node', root / 'dist/cli.js', 'install-cli', '--dir', bin_dir], check=True)
     skill.parent.mkdir(parents=True, exist_ok=True)
+    if old:
+        skill.unlink()
     skill.symlink_to(root / 'skills/rex-pack')
     if not (skill / 'SKILL.md').is_file():
         sys.exit('未找到配套技能')

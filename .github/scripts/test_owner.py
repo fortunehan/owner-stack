@@ -64,6 +64,20 @@ class OwnerTest(unittest.TestCase):
         self.stub('paseo', 'exit 1')
         self.call(*wait, ok=False)
 
+    def test_wait_recorded_rows(self):
+        self.stub('paseo', '''if [ "$1" = permit ]; then echo '[]'; else echo "$LIST"; fi''')
+        # 行的形状录自 Paseo 0.21.1 的 `paseo ls --all --global --json`；backgroundWork 没有后台任务清单时不出现。
+        row = dict(id='c4a4b981-0000-4000-8000-000000000000', shortId='c4a4b98', name='-', provider='codex/gpt',
+                   thinking='high', status='idle', cwd='~/work', created='21 hours ago',
+                   createdAt='2026-12-12T16:39:45.487Z', updatedAt='2026-12-12T16:47:47.260Z',
+                   lastUserMessageAt='2026-12-12T16:39:50.030Z', archivedAt=None, waitingOn=0, background=False,
+                   labels={}, workspaceId=None)
+        wait = (sys.executable, TOOLS / 'wait_agents.py', '--once', row['id'])
+        for extra, label in [({}, 'IDLE'), (dict(backgroundWork={'count': 0}), 'IDLE'),
+                             (dict(backgroundWork={'count': 2}), 'RUNNING'), (dict(waitingOn=1), 'RUNNING')]:
+            self.env['LIST'] = json.dumps([dict(row, **extra)])
+            self.assertIn(label, self.call(*wait), extra)
+
     def test_defaults_and_binding(self):
         setup = (sys.executable, SETUP)
         batch = (sys.executable, TOOLS / 'batch.py')
@@ -179,12 +193,30 @@ class OwnerTest(unittest.TestCase):
         self.assertEqual(launcher.read_text(), 'existing')
         self.assertFalse((self.home / '.agents').exists())
 
+    def test_upgrade_preview(self):
+        old = self.home / '.local/share/owner-stack' / ('rex-pack-' + 'a' * 40)
+        launcher = self.home / '.local/bin/rex-pack'
+        skill = self.home / '.agents/skills/rex-pack'
+        for folder in (old / 'skills/rex-pack', launcher.parent, skill.parent):
+            folder.mkdir(parents=True)
+        skill.symlink_to(old / 'skills/rex-pack')
+        launcher.write_text(f"CLI_PATH='{old}/dist/cli.js'\n")
+        self.assertIn(f'升级，启动器和技能链接改指新目录，旧目录保留: {old}', self.call(sys.executable, SETUP, 'init', 'rex'))
+        launcher.write_text('existing')
+        self.assertNotIn('升级', self.call(sys.executable, SETUP, 'init', 'rex'))
+        self.call(sys.executable, SETUP, 'init', 'rex', '--apply', ok=False)
+        self.assertEqual(launcher.read_text(), 'existing')
+        self.assertEqual(skill.resolve(), old / 'skills/rex-pack')
+
     def test_rex_source(self):
         setup = runpy.run_path(str(SETUP))
         url = self.call('git', 'config', '-f', ROOT / '.gitmodules', '--get', 'submodule.plugins/rex-pack.url')
         self.assertEqual(setup['PACK'], url.strip())
         entry = self.call('git', '-C', ROOT, 'ls-files', '--stage', '--', 'plugins/rex-pack')
         self.assertEqual(entry.split(), ['160000', setup['PIN'], '0', 'plugins/rex-pack'])
+        if (ROOT / 'plugins/rex-pack/.git').exists():
+            tree = self.call('git', '-C', ROOT / 'plugins/rex-pack', 'rev-parse', setup['PIN'] + '^{tree}')
+            self.assertEqual(tree.strip(), setup['TREE'])
         preview = self.call(sys.executable, SETUP, 'init', 'rex')
         self.assertIn(setup['TREE'], preview)
         self.assertFalse((self.home / '.local').exists())

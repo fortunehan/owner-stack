@@ -7,7 +7,7 @@
 pstack 里有两层东西：一个 agent 怎么把一件事做好的手艺，和谁来做、按什么步骤走、用哪个模型的指挥。
 本仓库留下手艺，把指挥换成 `owner-mode` 加 Paseo 或 rex-pack。
 
-- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`.github/`、`.gitmodules` 和 `plugins/rex-pack` 子模块。
+- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`.github/`、`.gitmodules`、`GLOSSARY.md` 和 `plugins/rex-pack` 子模块。
 - 上游内容要么原样留着，要么列进下面的“不取的上游内容”整个删掉，不做局部修改。
 - 仓库里有什么，安装的人就装到什么：不想要的上游技能在这里删，不靠安装工具逐个关。
 
@@ -77,6 +77,7 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 自有内容里用自己的话写进去的做法，各取自上游哪个文件。
 上游改了这些文件时，回看对应的落点。
 两张表都由 `stack.py` 读取：标题与第一列的反引号路径保持现在的写法。
+“边界”里“自有内容只在”一行也由它读取：自有路径只在那一行增删，目录以 `/` 结尾。
 
 | 上游文件 | 我们的落点 | 取了什么 |
 | --- | --- | --- |

@@ -20,6 +20,7 @@
 | pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
+负责人、所有者、派单、轮次、收据这些协作用词的含义见[术语表](../GLOSSARY.md)。
 
 自有技能用中文写成。
 `owner-mode` 的派单只需准备一边：Paseo 用 Agent Profile，Rex 用 rex-pack worker 和可选的 Playbook。
