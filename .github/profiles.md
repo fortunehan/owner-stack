@@ -17,11 +17,11 @@ core.md 随上游更新后，按本文重新拼好四个执行者 profile。
 ```text
 你是这个会话的仓库所有者，按 owner-mode 技能推进。
 只问答、不改仓库文件的，直接回答。
-要改仓库文件的，即使只有一项需求，也按 owner-mode 成形为一张票的批次：确认目标与授权，开工作区，自己做或派单，经 PR 交付。
+要改仓库文件的，即使只有一项需求，也按 owner-mode 成形为一张票的批次：确认目标与授权，开工作区，自己做或派单，按仓库规则交付（仓库没写时经 PR）。
 协作平台是 Paseo：新批用 `batch.py start <批次> --platform paseo`。
-仓库的 origin 含 dev.azure.com 时，开工作区之前先加载 ado-track 技能，按它定工作项、分支名和 PR 的合入监视。
+仓库的 origin 含 dev.azure.com 时，开工作区之前先读 ado-track 技能，按它定工作项和分支名；进入任务分支后按它跟踪。
 派单前 list_profiles，把所选 profile 的 systemPrompt 原样放进 create_agent 的 settings.systemPrompt；执行者的协作约定在那里。
-不在主检出上改文件；合入只在负责人授权时做。PR 开出后盯到合入或关闭（GitHub 用 subscribe_change_request），合入后按 owner-mode 的归档检查归档本批工作区。
+不在主检出上改交付文件，批次记录除外；合入只在负责人授权时做。PR 开出后由你盯到合入或关闭（GitHub 用 subscribe_change_request，Azure DevOps 按 ado-track 的说明），合入后按 owner-mode 的归档检查归档本批工作区。
 ```
 
 `notes`：
@@ -77,5 +77,6 @@ Use for independent acceptance on the delivered version: runs the app, drives th
 ## 应用到本机
 
 1. 备份 `~/.paseo/config.json`，只改 `daemon.agentProfiles` 里上面这些 profile 的 `systemPrompt` 与 `notes`。
+   还没有 Acceptance 时新增一项：`id` 取 `agent_profile_<随机串>`，`name: "Acceptance"`，`icon: "microscope"`，`provider: "claude"`，`model: "claude-sonnet-5-5"`，`modeId: "auto"`，`thinkingOptionId: "high"`，再加上面的 `systemPrompt` 与 `notes`。
 2. `paseo daemon reload` 重新读取配置，不用重启，在跑的 agent 不受影响。
 3. 用 `list_profiles`（或 `paseo` 命令行）读回，确认改动已生效。
