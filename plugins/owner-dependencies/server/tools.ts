@@ -15,7 +15,7 @@ export function createTools(operations: Operations): AgentToolDefinition[] {
       title: "Register a ticket",
       description:
         "Register or update a ticket of a cross-repository batch. The calling agent becomes the batch coordinator and receives one message when a dependency is released. " +
-        "Give the PR address (GitHub or Azure DevOps) so merging is detected, and a release source (git tag on a remote, or an exact npm version) so publishing is detected. " +
+        "Give the PR address (GitHub or Azure DevOps) so a merge into the default branch is detected, and a release source (git tag, or an exact npm version) together with a local clone so a version that contains the delivery commit is detected. Credentials inside URLs are refused. " +
         "To block work on a ticket, create its agents with the labels ticket=<id> (and batch=<name> when ticket ids repeat across batches), or in a workspace whose metadata.ticket is <id>.",
       input: z.object({
         batch,
@@ -25,11 +25,14 @@ export function createTools(operations: Operations): AgentToolDefinition[] {
         pr: z.string().optional().describe("https://github.com/<owner>/<repo>/pull/<n> or https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>"),
         release: z
           .discriminatedUnion("type", [
-            z.object({ type: z.literal("git-tag"), remote: z.string().describe("Remote URL or path"), tag: z.string() }),
+            z.object({ type: z.literal("git-tag"), tag: z.string(), remote: z.string().optional().describe("Remote name, URL or path to fetch tags from; defaults to origin.") }),
             z.object({ type: z.literal("npm"), package: z.string(), version: z.string().describe("Exact version"), registry: z.string().optional() }),
           ])
-          .optional(),
-        coordinator: z.string().optional().describe("Agent id that receives the messages instead of the caller."),
+          .optional()
+          .describe("A version counts as released only when it contains the delivery commit. Without a clone and a delivery commit the coordinator is asked to confirm the version with deps_mark."),
+        clone: z.string().optional().describe("Absolute path of a local clone of the upstream repository, used to prove that a tag or npm version contains the delivery commit."),
+        commit: z.string().optional().describe("Delivery commit id for a ticket without a PR; with a PR, its merge commit on the default branch is recorded."),
+        coordinator: z.string().optional().describe('Hand the batch to another agent: an agent id, or "self" for the calling agent. Use it when the current coordinator is gone.'),
       }),
       execute: (input, { agent }) => operations.register(input, agent.id),
     }),

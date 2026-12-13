@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { GraphError, type PrSource, type PrState, type ReleaseSource } from "./graph.ts";
+import { isAbsolute, join } from "node:path";
+import { GraphError, type PrSource, type ReleaseSource } from "./graph.ts";
 
 export type Exec = (
   command: string,
@@ -16,13 +16,39 @@ export interface SourceDeps {
 
 const DEFAULT_ADO_PROXY = "http://127.0.0.1:7890";
 
-export function parsePrUrl(raw: string): PrSource {
+const ENV_KEEP = new Set([
+  "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "SHELL",
+  "SSH_AUTH_SOCK", "GIT_SSH", "GIT_SSH_COMMAND",
+  "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
+  "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
+  "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+  "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
+]);
+
+/** The environment a child process gets: what git, gh, npm and curl need to run, never the Azure DevOps PAT. */
+export function childEnv(env: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const kept: NodeJS.ProcessEnv = {};
+  for (const [key, value] of Object.entries(env)) {
+    if (value !== undefined && (ENV_KEEP.has(key) || /^npm_config_/i.test(key))) kept[key] = value;
+  }
+  return { ...kept, ...extra };
+}
+
+function parseUrl(raw: string, what: string): URL {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new GraphError(`PR address "${raw}" is not a URL.`);
+    throw new GraphError(`${what} "${raw}" is not a URL.`);
   }
+  if (url.password || (url.username && /^https?:$/.test(url.protocol))) {
+    throw new GraphError(`${what} must not contain credentials (user:password@). Remove them and use the daemon's own git, gh or npm login.`);
+  }
+  return url;
+}
+
+export function parsePrUrl(raw: string): PrSource {
+  const url = parseUrl(raw, "PR address");
   const parts = url.pathname.split("/").filter(Boolean);
   if (url.hostname === "github.com" && parts.length >= 4 && parts[2] === "pull" && /^\d+$/.test(parts[3] ?? "")) {
     return { kind: "github", url: raw, repo: `${parts[0]}/${parts[1]}`, number: Number(parts[3]) };
@@ -38,27 +64,53 @@ export function parsePrUrl(raw: string): PrSource {
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 const NPM_NAME = /^(@[a-z0-9~][a-z0-9-._~]*\/)?[a-z0-9~][a-z0-9-._~]*$/;
+const COMMIT = /^[0-9a-f]{7,64}$/;
 
 export type ReleaseInput =
-  | { type: "git-tag"; remote: string; tag: string }
+  | { type: "git-tag"; tag: string; remote?: string }
   | { type: "npm"; package: string; version: string; registry?: string };
+
+function checkRemote(remote: string): void {
+  if (!remote || remote.startsWith("-") || /\s/.test(remote)) {
+    throw new GraphError(`Git remote "${remote}" is not usable. Give a remote name, URL or local path without spaces that does not start with "-".`);
+  }
+  if (remote.includes("://")) parseUrl(remote, "Git remote");
+}
 
 export function parseRelease(input: ReleaseInput): ReleaseSource {
   if (input.type === "git-tag") {
     const { remote, tag } = input;
-    if (!remote || remote.startsWith("-") || /\s/.test(remote)) throw new GraphError(`Git remote "${remote}" is not usable. Give a URL or a local path without spaces that does not start with "-".`);
+    if (remote !== undefined) checkRemote(remote);
     if (!tag || tag.startsWith("-") || /[\s\u0000-\u001f]/.test(tag) || tag.includes("..")) throw new GraphError(`Git tag "${tag}" is not usable.`);
-    return { kind: "git-tag", remote, tag };
+    return { kind: "git-tag", tag, ...(remote ? { remote } : {}) };
   }
   if (!NPM_NAME.test(input.package)) throw new GraphError(`npm package name "${input.package}" is not valid.`);
   if (!SEMVER.test(input.version)) throw new GraphError(`npm version "${input.version}" must be one exact version such as 1.2.3, not a range.`);
-  if (input.registry !== undefined && !/^https?:\/\/\S+$/.test(input.registry)) throw new GraphError(`npm registry "${input.registry}" must be an http(s) URL.`);
+  if (input.registry !== undefined) {
+    const url = parseUrl(input.registry, "npm registry");
+    if (url.protocol !== "http:" && url.protocol !== "https:") throw new GraphError(`npm registry "${input.registry}" must be an http(s) URL.`);
+  }
   return { kind: "npm", package: input.package, version: input.version, ...(input.registry ? { registry: input.registry } : {}) };
 }
 
-function failure(error: unknown): { message: string; text: string } {
+export function parseClone(path: string): string {
+  if (!isAbsolute(path)) throw new GraphError(`Clone path "${path}" must be an absolute path to a local clone of the upstream repository.`);
+  return path;
+}
+
+export function parseCommit(commit: string): string {
+  const value = commit.trim().toLowerCase();
+  if (!COMMIT.test(value)) throw new GraphError(`Delivery commit "${commit}" must be a hexadecimal commit id (7 to 64 characters).`);
+  return value;
+}
+
+function failureText(error: unknown): string {
   const failed = error as { message?: string; stderr?: string; stdout?: string };
-  return { message: failed.message ?? String(error), text: `${failed.stderr ?? ""}\n${failed.stdout ?? ""}\n${failed.message ?? ""}` };
+  return `${failed.stderr ?? ""}\n${failed.stdout ?? ""}\n${failed.message ?? ""}`;
+}
+
+function exitCode(error: unknown): unknown {
+  return (error as { code?: unknown }).code;
 }
 
 export function redact(message: string, env: NodeJS.ProcessEnv): string {
@@ -70,64 +122,144 @@ export function redact(message: string, env: NodeJS.ProcessEnv): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-async function githubState(pr: Extract<PrSource, { kind: "github" }>, { exec, env }: SourceDeps): Promise<PrState> {
-  const { stdout } = await exec("gh", ["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state"], {
-    env: { ...env, GH_PROMPT_DISABLED: "1", NO_COLOR: "1" },
-    timeout: 30_000,
-  });
-  const state = (JSON.parse(stdout) as { state?: string }).state;
-  if (state === "MERGED") return "merged";
-  if (state === "CLOSED") return "closed";
-  if (state === "OPEN") return "open";
-  throw new Error(`gh returned an unknown pull request state: ${String(state)}`);
+export type PrObservation =
+  | { state: "open" | "closed" }
+  | { state: "merged"; target: string; defaultBranch: string; commit?: string };
+
+function branchName(ref: string): string {
+  return ref.replace(/^refs\/heads\//, "");
 }
 
-async function adoState(pr: Extract<PrSource, { kind: "ado" }>, { exec, env }: SourceDeps): Promise<PrState> {
+async function githubObservation(pr: Extract<PrSource, { kind: "github" }>, { exec, env }: SourceDeps): Promise<PrObservation> {
+  const options = { env: childEnv(env, { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" }), timeout: 30_000 };
+  const { stdout } = await exec("gh", ["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,baseRefName,mergeCommit"], options);
+  const found = JSON.parse(stdout) as { state?: string; baseRefName?: string; mergeCommit?: { oid?: string } | null };
+  if (found.state === "OPEN") return { state: "open" };
+  if (found.state === "CLOSED") return { state: "closed" };
+  if (found.state !== "MERGED") throw new Error(`gh returned an unknown pull request state: ${String(found.state)}`);
+  const repo = await exec("gh", ["repo", "view", pr.repo, "--json", "defaultBranchRef"], options);
+  const defaultBranch = (JSON.parse(repo.stdout) as { defaultBranchRef?: { name?: string } | null }).defaultBranchRef?.name;
+  if (!defaultBranch || !found.baseRefName) throw new Error("gh did not return the target or the default branch of the pull request");
+  return { state: "merged", target: found.baseRefName, defaultBranch, ...(found.mergeCommit?.oid ? { commit: found.mergeCommit.oid } : {}) };
+}
+
+async function adoGet(path: string, pr: Extract<PrSource, { kind: "ado" }>, { exec, env }: SourceDeps): Promise<unknown> {
   const pat = env.AZURE_DEVOPS_PAT;
   if (!pat) throw new Error("AZURE_DEVOPS_PAT is not set in the daemon environment.");
   const directory = mkdtempSync(join(tmpdir(), "owner-deps-"));
-  const header = join(directory, "header");
   try {
+    const header = join(directory, "header");
     writeFileSync(header, `Authorization: Basic ${Buffer.from(`:${pat}`).toString("base64")}\n`, { mode: 0o600 });
-    const url = `https://dev.azure.com/${pr.org}/${pr.project}/_apis/git/repositories/${pr.repo}/pullrequests/${pr.id}?api-version=7.1`;
+    const url = `https://dev.azure.com/${pr.org}/${pr.project}/_apis/git/repositories/${pr.repo}${path}api-version=7.1`;
     const proxy = env.OWNER_DEPS_ADO_PROXY || DEFAULT_ADO_PROXY;
     const { stdout } = await exec(
       "curl",
       ["-sS", "--max-time", "20", "--proxy", proxy, "--noproxy", "", "-H", `@${header}`, "-w", "\n%{http_code}", url],
-      { env, timeout: 30_000 },
+      { env: childEnv(env), timeout: 30_000 },
     );
     const lines = stdout.trimEnd().split("\n");
     const code = lines.pop();
     if (code !== "200") throw new Error(`Azure DevOps returned HTTP ${code}`);
-    const status = (JSON.parse(lines.join("\n")) as { status?: string }).status;
-    if (status === "completed") return "merged";
-    if (status === "abandoned") return "closed";
-    if (status === "active") return "open";
-    throw new Error(`Azure DevOps returned an unknown pull request status: ${String(status)}`);
+    return JSON.parse(lines.join("\n"));
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-export function prState(pr: PrSource, deps: SourceDeps): Promise<PrState> {
-  return pr.kind === "github" ? githubState(pr, deps) : adoState(pr, deps);
+async function adoObservation(pr: Extract<PrSource, { kind: "ado" }>, deps: SourceDeps): Promise<PrObservation> {
+  const found = (await adoGet(`/pullrequests/${pr.id}?`, pr, deps)) as { status?: string; targetRefName?: string; lastMergeCommit?: { commitId?: string } | null };
+  if (found.status === "active") return { state: "open" };
+  if (found.status === "abandoned") return { state: "closed" };
+  if (found.status !== "completed") throw new Error(`Azure DevOps returned an unknown pull request status: ${String(found.status)}`);
+  const repository = (await adoGet("?", pr, deps)) as { defaultBranch?: string };
+  if (!repository.defaultBranch || !found.targetRefName) throw new Error("Azure DevOps did not return the target or the default branch of the pull request");
+  return {
+    state: "merged",
+    target: branchName(found.targetRefName),
+    defaultBranch: branchName(repository.defaultBranch),
+    ...(found.lastMergeCommit?.commitId ? { commit: found.lastMergeCommit.commitId } : {}),
+  };
 }
 
-export async function isReleased(release: ReleaseSource, { exec, env }: SourceDeps): Promise<boolean> {
-  if (release.kind === "git-tag") {
-    const { stdout } = await exec(
-      "git",
-      ["ls-remote", "--tags", release.remote, `refs/tags/${release.tag}`, `refs/tags/${release.tag}^{}`],
-      { env: { ...env, GIT_TERMINAL_PROMPT: "0" }, timeout: 30_000 },
-    );
-    return stdout.trim().length > 0;
-  }
-  const args = ["view", `${release.package}@${release.version}`, "version", ...(release.registry ? ["--registry", release.registry] : [])];
+export function prObservation(pr: PrSource, deps: SourceDeps): Promise<PrObservation> {
+  return pr.kind === "github" ? githubObservation(pr, deps) : adoObservation(pr, deps);
+}
+
+export function intoDefaultBranch(seen: Extract<PrObservation, { state: "merged" }>): boolean {
+  return seen.target === seen.defaultBranch;
+}
+
+export type ReleaseObservation =
+  | { status: "absent" }
+  | { status: "contains"; version: string }
+  | { status: "excludes"; version: string; commit: string }
+  | { status: "unproven"; version: string; reason: string; commit?: string };
+
+export interface ReleaseCheck {
+  release: ReleaseSource;
+  clone?: string;
+  /** The delivery commit the version has to contain. */
+  commit?: string;
+}
+
+async function ancestry(clone: string, commit: string, target: string, version: string, { exec, env }: SourceDeps): Promise<ReleaseObservation> {
   try {
-    const { stdout } = await exec("npm", args, { env: { ...env, NPM_CONFIG_UPDATE_NOTIFIER: "false" }, timeout: 60_000 });
-    return stdout.trim() === release.version;
+    await exec("git", ["-C", clone, "merge-base", "--is-ancestor", commit, target], { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 30_000 });
+    return { status: "contains", version };
   } catch (error) {
-    if (/E404|404 Not Found/.test(failure(error).text)) return false;
+    if (exitCode(error) === 1) return { status: "excludes", version, commit };
+    return { status: "unproven", version, commit, reason: `the local clone cannot compare the delivery commit ${commit} with ${target} (${redact(failureText(error), env)})` };
+  }
+}
+
+async function fetchTags(clone: string, remote: string, { exec, env }: SourceDeps): Promise<void> {
+  await exec("git", ["-C", clone, "fetch", "--tags", "--quiet", remote], { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 120_000 });
+}
+
+export async function releaseObservation(check: ReleaseCheck, deps: SourceDeps): Promise<ReleaseObservation> {
+  const { release, clone, commit } = check;
+  const { exec, env } = deps;
+  if (release.kind === "git-tag") {
+    const version = `tag ${release.tag}`;
+    if (!clone) {
+      const { stdout } = await exec(
+        "git",
+        ["ls-remote", "--tags", release.remote ?? "origin", `refs/tags/${release.tag}`, `refs/tags/${release.tag}^{}`],
+        { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 30_000 },
+      );
+      if (stdout.trim().length === 0) return { status: "absent" };
+      return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "no local clone is registered to check that it contains the delivery commit" };
+    }
+    await fetchTags(clone, release.remote ?? "origin", deps);
+    let tagCommit: string;
+    try {
+      const resolved = await exec("git", ["-C", clone, "rev-parse", "--verify", "--quiet", `refs/tags/${release.tag}^{commit}`], { env: childEnv(env), timeout: 30_000 });
+      tagCommit = resolved.stdout.trim();
+    } catch (error) {
+      if (exitCode(error) === 1) return { status: "absent" };
+      throw error;
+    }
+    if (!tagCommit) return { status: "absent" };
+    if (!commit) return { status: "unproven", version, reason: "no delivery commit is recorded for this ticket" };
+    return ancestry(clone, commit, tagCommit, version, deps);
+  }
+
+  const version = `npm ${release.package}@${release.version}`;
+  const args = ["view", `${release.package}@${release.version}`, "version", "gitHead", "--json", ...(release.registry ? ["--registry", release.registry] : [])];
+  let stdout: string;
+  try {
+    ({ stdout } = await exec("npm", args, { env: childEnv(env, { NPM_CONFIG_UPDATE_NOTIFIER: "false" }), timeout: 60_000 }));
+  } catch (error) {
+    if (/E404|404 Not Found/.test(failureText(error))) return { status: "absent" };
     throw error;
   }
+  if (stdout.trim().length === 0) return { status: "absent" };
+  const found = JSON.parse(stdout) as { version?: string; gitHead?: string } | null;
+  if (!found || typeof found !== "object" || found.version !== release.version) return { status: "absent" };
+  const gitHead = found.gitHead;
+  if (!gitHead || !COMMIT.test(gitHead)) return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "the published package has no gitHead to compare with the delivery commit" };
+  if (!clone) return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "no local clone is registered to check that it contains the delivery commit" };
+  if (!commit) return { status: "unproven", version, reason: "no delivery commit is recorded for this ticket" };
+  await fetchTags(clone, "origin", deps);
+  return ancestry(clone, commit, gitHead, version, deps);
 }

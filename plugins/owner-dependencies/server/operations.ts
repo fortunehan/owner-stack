@@ -14,7 +14,7 @@ import {
   type TicketStatus,
 } from "./graph.ts";
 import type { RunSummary } from "./poller.ts";
-import { parsePrUrl, parseRelease, type ReleaseInput } from "./sources.ts";
+import { parseClone, parseCommit, parsePrUrl, parseRelease, type ReleaseInput } from "./sources.ts";
 import type { Store } from "./store.ts";
 
 export interface Result {
@@ -34,6 +34,7 @@ function line(row: TicketStatus): string {
   const waiting = row.waitingFor.length > 0 ? `waiting for ${row.waitingFor.map((item) => `${item.on} (${item.condition}, now ${item.level})`).join(", ")}` : "not waiting";
   const extra = [
     row.prState ? `PR ${row.prState}` : "",
+    ...row.notes,
     row.waitedOnBy.length > 0 ? `needed by ${row.waitedOnBy.join(", ")}` : "",
     row.pendingNotification ? "release message pending" : "",
     row.error ? `last check failed: ${row.error}` : "",
@@ -48,6 +49,8 @@ export interface RegisterInput {
   title?: string;
   pr?: string;
   release?: ReleaseInput;
+  clone?: string;
+  commit?: string;
   coordinator?: string;
 }
 
@@ -60,9 +63,14 @@ export function createOperations(store: Store, poll: () => Promise<RunSummary>, 
       if (!repo) throw new GraphError("Ticket needs the repository it is delivered in.");
       const pr = input.pr ? parsePrUrl(input.pr.trim()) : undefined;
       const release = input.release ? parseRelease(input.release) : undefined;
+      const clone = input.clone?.trim() ? parseClone(input.clone.trim()) : undefined;
+      const commit = input.commit?.trim() ? parseCommit(input.commit) : undefined;
+      if (release?.kind === "git-tag" && !clone && !release.remote) {
+        throw new GraphError("A git tag source needs a local clone of the upstream repository (clone) or a remote to ask.");
+      }
       await store.update((graph) => {
-        const next = registerTicket(graph, batch, { id, repo, title: input.title?.trim() || undefined, pr, release }, caller);
-        return input.coordinator ? setCoordinator(next, batch, input.coordinator) : next;
+        const next = registerTicket(graph, batch, { id, repo, title: input.title?.trim() || undefined, pr, release, clone, commit }, caller);
+        return input.coordinator ? setCoordinator(next, batch, input.coordinator === "self" ? caller : input.coordinator) : next;
       });
       const coordinator = store.read().batches[batch]?.coordinator;
       const sources = [pr ? `PR ${pr.url}` : "", release ? `release ${JSON.stringify(release)}` : ""].filter(Boolean).join(", ") || "no automatic source (use deps_mark)";

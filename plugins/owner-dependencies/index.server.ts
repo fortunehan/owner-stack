@@ -1,10 +1,12 @@
 import { execCommand, type PluginHookContext, type PluginServerContext } from "@getpaseo/plugin/server";
 import { refusal } from "./server/gate.ts";
-import { waitingSummaries } from "./server/graph.ts";
+import { waitingEntries } from "./server/graph.ts";
 import { createOperations } from "./server/operations.ts";
 import { createPoller } from "./server/poller.ts";
+import { childEnv } from "./server/sources.ts";
 import { createStore, graphFile } from "./server/store.ts";
 import { createTools } from "./server/tools.ts";
+import { workspaceMetadata } from "./server/workspace.ts";
 import { waitingRpc } from "./shared/contracts.ts";
 
 const DEFAULT_POLL_SECONDS = 60;
@@ -22,6 +24,7 @@ export default function contribute(server: PluginServerContext) {
   const store = createStore(graphFile(home));
 
   let paseo: PluginHookContext["paseo"] | undefined;
+  const gateState = { skipUntil: 0 };
 
   async function deliver(agentId: string, message: string): Promise<void> {
     if (paseo) {
@@ -33,7 +36,10 @@ export default function contribute(server: PluginServerContext) {
         log(`SDK send to ${agentId} failed, using the CLI: ${(error as Error).message}`);
       }
     }
-    await execCommand("paseo", ["--home", home!, "send", agentId, message, "--no-wait"], { timeout: 30_000 });
+    await execCommand("paseo", ["--home", home!, "send", agentId, message, "--no-wait"], {
+      env: childEnv(process.env, { PASEO_HOME: home! }),
+      timeout: 30_000,
+    });
     log(`delivered to ${agentId} through the CLI`);
   }
 
@@ -46,18 +52,14 @@ export default function contribute(server: PluginServerContext) {
       await server.notifications.send({ title, body, key });
     },
     log,
+    backoffBaseMs: pollSeconds() * 1_000,
   });
   const operations = createOperations(store, () => poller.runOnce(), () => new Date().toISOString());
   const tools = createTools(operations);
 
   server.addHook("agent.open.before", async ({ request }, context) => {
     paseo = context.paseo;
-    const refused = await refusal(
-      request,
-      store.read(),
-      async (workspaceId) => (await context.paseo.workspaces.ref(workspaceId).refresh())?.metadata ?? null,
-      log,
-    );
+    const refused = await refusal(request, store.read(), workspaceMetadata(context.paseo), log, { state: gateState });
     if (refused) {
       log(`refused agent ${request.agentId}: ${refused}`);
       throw new Error(refused);
@@ -66,7 +68,7 @@ export default function contribute(server: PluginServerContext) {
     return { ...request, tools: [...request.tools, ...tools] };
   });
 
-  server.handle(waitingRpc, async () => ({ byTicket: waitingSummaries(store.read()) }));
+  server.handle(waitingRpc, async () => ({ entries: waitingEntries(store.read()) }));
 
   const run = () => {
     poller.runOnce().catch((error: unknown) => log(`poll failed: ${(error as Error).message}`));

@@ -1,65 +1,27 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { addDependency, emptyGraph, registerTicket, type Graph } from "../server/graph.ts";
+import { registerTicket } from "../server/graph.ts";
 import { createOperations } from "../server/operations.ts";
 import { createPoller } from "../server/poller.ts";
 import type { Exec } from "../server/sources.ts";
 import { createStore, graphFile } from "../server/store.ts";
+import { AT, CLONE, COMMIT, directory, harness, pair, scripted } from "./support.ts";
 
-const AT = "2026-12-13T00:00:00.000Z";
-
-function directory(): string {
-  return mkdtempSync(join(tmpdir(), "owner-deps-test-"));
-}
-
-function seed(file: string, release = { kind: "git-tag", remote: "/tmp/r.git", tag: "v1.0.0" } as const): void {
-  let graph: Graph = emptyGraph();
-  graph = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", release }, "captain-agent");
-  graph = registerTicket(graph, "b", { id: "APP-1", repo: "app" }, "captain-agent");
-  graph = addDependency(graph, "b", "APP-1", "KIT-1", "release", AT);
-  writeFileSync(file, JSON.stringify(graph));
-}
-
-async function seeded(options: { tags?: { value: boolean }; failDelivery?: { value: boolean } } = {}) {
-  const home = directory();
-  const file = graphFile(home);
-  createStore(file);
-  seed(file);
-  const store = createStore(file);
-  const tags = options.tags ?? { value: false };
-  const failDelivery = options.failDelivery ?? { value: false };
-  const delivered: { agent: string; message: string }[] = [];
-  const users: string[] = [];
-  const logs: string[] = [];
-  const poller = createPoller({
-    store,
-    sources: { exec: (async () => ({ stdout: tags.value ? "abc\trefs/tags/v1.0.0\n" : "", stderr: "" })) as Exec, env: {} },
-    now: () => AT,
-    deliver: async (agent, message) => {
-      if (failDelivery.value) throw new Error("agent not reachable");
-      delivered.push({ agent, message });
-    },
-    notifyUser: async (_title, body) => {
-      users.push(body);
-    },
-    log: (message) => logs.push(message),
-  });
-  return { home, file, store, poller, delivered, users, logs, tags, failDelivery };
-}
+const TAG_ONLY = { id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v1.0.0" }, clone: CLONE, commit: COMMIT } as const;
+const TAG = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
 
 test("nothing is sent while the upstream is unreleased", async () => {
-  const h = await seeded();
+  const h = await harness(pair(TAG_ONLY));
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
   assert.equal(h.delivered.length, 0);
 });
 
 test("a release is delivered to the coordinator exactly once across rounds", async () => {
-  const h = await seeded();
+  const h = await harness(pair(TAG_ONLY));
   await h.poller.runOnce();
-  h.tags.value = true;
+  h.upstream.tagCommit = TAG;
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 1 });
   assert.equal(h.delivered.length, 1);
   assert.equal(h.delivered[0]!.agent, "captain-agent");
@@ -71,13 +33,13 @@ test("a release is delivered to the coordinator exactly once across rounds", asy
 });
 
 test("the notified state survives a restart of the store", async () => {
-  const h = await seeded();
-  h.tags.value = true;
+  const h = await harness(pair(TAG_ONLY));
+  h.upstream.tagCommit = TAG;
   await h.poller.runOnce();
   const reopened = createStore(h.file);
   const again = createPoller({
     store: reopened,
-    sources: { exec: (async () => ({ stdout: "abc\trefs/tags/v1.0.0\n", stderr: "" })) as Exec, env: {} },
+    sources: { exec: scripted(h.upstream), env: {} },
     now: () => AT,
     deliver: async () => assert.fail("must not deliver again"),
     notifyUser: async () => assert.fail("must not notify again"),
@@ -86,21 +48,22 @@ test("the notified state survives a restart of the store", async () => {
   assert.deepEqual(await again.runOnce(), { checked: 0, notified: 0 });
 });
 
-test("a failed delivery is retried next round and counted once when it works", async () => {
-  const h = await seeded();
-  h.tags.value = true;
+test("a failed delivery is retried after the backoff and counted once when it works", async () => {
+  const h = await harness(pair(TAG_ONLY));
+  h.upstream.tagCommit = TAG;
   h.failDelivery.value = true;
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
   assert.match(h.logs.join("\n"), /could not deliver to captain-agent.*agent not reachable/);
-  assert.equal(h.users.length, 0);
+  assert.equal(h.users.length, 1, "one user notification says the coordinator cannot be reached");
   h.failDelivery.value = false;
+  h.time.now += 61_000;
   assert.deepEqual(await h.poller.runOnce(), { checked: 0, notified: 1 });
   await h.poller.runOnce();
   assert.equal(h.delivered.length, 1);
 });
 
 test("concurrent rounds share one run", async () => {
-  const h = await seeded();
+  const h = await harness(pair(TAG_ONLY));
   const [first, second] = [h.poller.runOnce(), h.poller.runOnce()];
   assert.equal(first, second);
   await first;
@@ -108,10 +71,8 @@ test("concurrent rounds share one run", async () => {
 
 test("a failing source records a redacted error and keeps the level", async () => {
   const home = directory();
-  const file = graphFile(home);
-  createStore(file);
-  seed(file);
-  const store = createStore(file);
+  const store = createStore(graphFile(home));
+  await store.update(() => pair(TAG_ONLY));
   const poller = createPoller({
     store,
     sources: { exec: (async () => { throw new Error("remote said token hunter2 is bad"); }) as Exec, env: { AZURE_DEVOPS_PAT: "hunter2" } },
@@ -127,29 +88,13 @@ test("a failing source records a redacted error and keeps the level", async () =
 });
 
 test("a ticket with a PR is not checked for release before its PR merged", async () => {
-  const home = directory();
-  const file = graphFile(home);
-  const store = createStore(file);
-  let graph: Graph = emptyGraph();
-  graph = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", pr: { kind: "github", url: "u", repo: "a/b", number: 1 }, release: { kind: "git-tag", remote: "r", tag: "v1" } }, "c");
-  graph = registerTicket(graph, "b", { id: "APP-1", repo: "app" }, "c");
-  graph = addDependency(graph, "b", "APP-1", "KIT-1", "release", AT);
-  await store.update(() => graph);
-  const commands: string[] = [];
-  const poller = createPoller({
-    store,
-    sources: { exec: (async (command: string) => { commands.push(command); return { stdout: command === "gh" ? '{"state":"OPEN"}' : "", stderr: "" }; }) as Exec, env: {} },
-    now: () => AT,
-    deliver: async () => {},
-    notifyUser: async () => {},
-    log: () => {},
-  });
-  await poller.runOnce();
-  assert.deepEqual(commands, ["gh"]);
+  const h = await harness(pair());
+  await h.poller.runOnce();
+  assert.deepEqual(h.upstream.calls.map((call) => call.command), ["gh"]);
 });
 
 test("manual marks through the operations mirror what the poller sees", async () => {
-  const h = await seeded();
+  const h = await harness(pair(TAG_ONLY));
   const operations = createOperations(h.store, () => h.poller.runOnce(), () => AT);
   const result = await operations.mark({ batch: "b", ticket: "KIT-1", level: "release" });
   assert.match(result.text, /Tickets waiting on it with no other blocker: APP-1/);
