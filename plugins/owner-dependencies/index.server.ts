@@ -24,7 +24,7 @@ export default function contribute(server: PluginServerContext) {
   const store = createStore(graphFile(home));
 
   let paseo: PluginHookContext["paseo"] | undefined;
-  const gateState = { skipUntil: 0 };
+  const gateState = new Map<string, number>();
 
   async function deliver(agentId: string, message: string): Promise<void> {
     if (paseo) {
@@ -37,7 +37,7 @@ export default function contribute(server: PluginServerContext) {
       }
     }
     await execCommand("paseo", ["--home", home!, "send", agentId, message, "--no-wait"], {
-      env: childEnv(process.env, { PASEO_HOME: home! }),
+      env: childEnv("paseo", process.env, { PASEO_HOME: home! }),
       timeout: 30_000,
     });
     log(`delivered to ${agentId} through the CLI`);

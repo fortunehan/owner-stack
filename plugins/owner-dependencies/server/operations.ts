@@ -68,13 +68,17 @@ export function createOperations(store: Store, poll: () => Promise<RunSummary>, 
       if (release?.kind === "git-tag" && !clone && !release.remote) {
         throw new GraphError("A git tag source needs a local clone of the upstream repository (clone) or a remote to ask.");
       }
+      const before = store.read().batches[batch]?.tickets[id]?.state;
       await store.update((graph) => {
         const next = registerTicket(graph, batch, { id, repo, title: input.title?.trim() || undefined, pr, release, clone, commit }, caller);
         return input.coordinator ? setCoordinator(next, batch, input.coordinator === "self" ? caller : input.coordinator) : next;
       });
+      const after = store.read().batches[batch]?.tickets[id];
       const coordinator = store.read().batches[batch]?.coordinator;
       const sources = [pr ? `PR ${pr.url}` : "", release ? `release ${JSON.stringify(release)}` : ""].filter(Boolean).join(", ") || "no automatic source (use deps_mark)";
-      return { text: `Registered ${batch}/${id} in ${repo}; ${sources}. Messages for batch "${batch}" go to agent ${coordinator}.` };
+      const voided = before !== undefined && after?.state === undefined ? " The source changed: the level, check results and notifications recorded for the old source are void and it is checked again." : "";
+      const manual = release?.kind === "npm" ? " An npm version is not checked automatically: confirm it with deps_mark when it is published." : "";
+      return { text: `Registered ${batch}/${id} in ${repo}; ${sources}. Messages for batch "${batch}" go to agent ${coordinator}.${voided}${manual}` };
     },
 
     async addDependency(input: { batch: string; ticket: string; on: string; condition: Condition }): Promise<Result> {

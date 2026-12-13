@@ -22,14 +22,22 @@ const ENV_KEEP = new Set([
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
-  "GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN",
 ]);
 
-/** The environment a child process gets: what git, gh, npm and curl need to run, never the Azure DevOps PAT. */
-export function childEnv(env: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+/** Credentials each command may see; no other command gets them. */
+const COMMAND_CREDENTIALS: Readonly<Record<string, readonly string[]>> = {
+  gh: ["GH_TOKEN", "GITHUB_TOKEN", "GH_HOST", "GH_CONFIG_DIR", "GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN"],
+};
+
+/**
+ * The environment a child process gets: what the command needs to run and nothing else. `GH_TOKEN` and friends
+ * go to `gh` only; the Azure DevOps PAT goes to no one, because curl reads it from a header file.
+ */
+export function childEnv(command: string, env: NodeJS.ProcessEnv, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEnv {
+  const allowed = new Set([...ENV_KEEP, ...(COMMAND_CREDENTIALS[command] ?? [])]);
   const kept: NodeJS.ProcessEnv = {};
   for (const [key, value] of Object.entries(env)) {
-    if (value !== undefined && (ENV_KEEP.has(key) || /^npm_config_/i.test(key))) kept[key] = value;
+    if (value !== undefined && allowed.has(key)) kept[key] = value;
   }
   return { ...kept, ...extra };
 }
@@ -70,6 +78,29 @@ export type ReleaseInput =
   | { type: "git-tag"; tag: string; remote?: string }
   | { type: "npm"; package: string; version: string; registry?: string };
 
+/**
+ * One exact tag name. Revision syntax (`v1~0`, `v1^{}`, `v1:path`, `a..b`, `@{u}`) and wildcards would let a name
+ * mean something other than the tag it spells, so they are refused; so is anything git itself would not accept.
+ */
+export function parseTagName(tag: string): string {
+  const bad =
+    !tag ||
+    /[\u0000-\u0020\u007f~^:?*[\\]/.test(tag) ||
+    tag.includes("..") ||
+    tag.includes("@{") ||
+    tag.includes("//") ||
+    tag === "@" ||
+    tag.startsWith("-") ||
+    tag.startsWith("/") ||
+    tag.endsWith("/") ||
+    tag.endsWith(".") ||
+    tag.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"));
+  if (bad) {
+    throw new GraphError(`Git tag "${tag}" is not usable: give one exact tag name, without revision syntax (~ ^ : ..), wildcards, spaces or a leading "-".`);
+  }
+  return tag;
+}
+
 function checkRemote(remote: string): void {
   if (!remote || remote.startsWith("-") || /\s/.test(remote)) {
     throw new GraphError(`Git remote "${remote}" is not usable. Give a remote name, URL or local path without spaces that does not start with "-".`);
@@ -81,9 +112,9 @@ export function parseRelease(input: ReleaseInput): ReleaseSource {
   if (input.type === "git-tag") {
     const { remote, tag } = input;
     if (remote !== undefined) checkRemote(remote);
-    if (!tag || tag.startsWith("-") || /[\s\u0000-\u001f]/.test(tag) || tag.includes("..")) throw new GraphError(`Git tag "${tag}" is not usable.`);
-    return { kind: "git-tag", tag, ...(remote ? { remote } : {}) };
+    return { kind: "git-tag", tag: parseTagName(tag), ...(remote ? { remote } : {}) };
   }
+  // An npm version is only recorded: nothing queries a registry, the coordinator confirms it with deps_mark.
   if (!NPM_NAME.test(input.package)) throw new GraphError(`npm package name "${input.package}" is not valid.`);
   if (!SEMVER.test(input.version)) throw new GraphError(`npm version "${input.version}" must be one exact version such as 1.2.3, not a range.`);
   if (input.registry !== undefined) {
@@ -131,7 +162,7 @@ function branchName(ref: string): string {
 }
 
 async function githubObservation(pr: Extract<PrSource, { kind: "github" }>, { exec, env }: SourceDeps): Promise<PrObservation> {
-  const options = { env: childEnv(env, { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" }), timeout: 30_000 };
+  const options = { env: childEnv("gh", env, { GH_PROMPT_DISABLED: "1", NO_COLOR: "1" }), timeout: 30_000 };
   const { stdout } = await exec("gh", ["pr", "view", String(pr.number), "--repo", pr.repo, "--json", "state,baseRefName,mergeCommit"], options);
   const found = JSON.parse(stdout) as { state?: string; baseRefName?: string; mergeCommit?: { oid?: string } | null };
   if (found.state === "OPEN") return { state: "open" };
@@ -155,7 +186,7 @@ async function adoGet(path: string, pr: Extract<PrSource, { kind: "ado" }>, { ex
     const { stdout } = await exec(
       "curl",
       ["-sS", "--max-time", "20", "--proxy", proxy, "--noproxy", "", "-H", `@${header}`, "-w", "\n%{http_code}", url],
-      { env: childEnv(env), timeout: 30_000 },
+      { env: childEnv("curl", env), timeout: 30_000 },
     );
     const lines = stdout.trimEnd().split("\n");
     const code = lines.pop();
@@ -196,15 +227,17 @@ export type ReleaseObservation =
   | { status: "unproven"; version: string; reason: string; commit?: string };
 
 export interface ReleaseCheck {
-  release: ReleaseSource;
+  release: Extract<ReleaseSource, { kind: "git-tag" }>;
   clone?: string;
   /** The delivery commit the version has to contain. */
   commit?: string;
 }
 
+const gitEnv = (env: NodeJS.ProcessEnv) => childEnv("git", env, { GIT_TERMINAL_PROMPT: "0" });
+
 async function ancestry(clone: string, commit: string, target: string, version: string, { exec, env }: SourceDeps): Promise<ReleaseObservation> {
   try {
-    await exec("git", ["-C", clone, "merge-base", "--is-ancestor", commit, target], { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 30_000 });
+    await exec("git", ["-C", clone, "merge-base", "--is-ancestor", commit, target], { env: gitEnv(env), timeout: 30_000 });
     return { status: "contains", version };
   } catch (error) {
     if (exitCode(error) === 1) return { status: "excludes", version, commit };
@@ -212,54 +245,39 @@ async function ancestry(clone: string, commit: string, target: string, version: 
   }
 }
 
-async function fetchTags(clone: string, remote: string, { exec, env }: SourceDeps): Promise<void> {
-  await exec("git", ["-C", clone, "fetch", "--tags", "--quiet", remote], { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 120_000 });
+/** The commit the remote's tag points at: the peeled line of an annotated tag first, else the plain line. Exact ref names only. */
+export function remoteTagCommit(listing: string, tag: string): string | undefined {
+  const ref = `refs/tags/${tag}`;
+  const found = new Map<string, string>();
+  for (const line of listing.split("\n")) {
+    const [sha, name] = line.trim().split(/\s+/);
+    if (sha && name && /^[0-9a-f]{40,64}$/.test(sha)) found.set(name, sha);
+  }
+  return found.get(`${ref}^{}`) ?? found.get(ref);
 }
 
+/**
+ * Whether the remote tag exists and its commit contains the delivery commit. The remote is asked for the exact
+ * tag; a tag that exists only in the clone does not count. The tag's commit is then fetched into the clone and the
+ * delivery commit is tested to be its ancestor.
+ */
 export async function releaseObservation(check: ReleaseCheck, deps: SourceDeps): Promise<ReleaseObservation> {
   const { release, clone, commit } = check;
   const { exec, env } = deps;
-  if (release.kind === "git-tag") {
-    const version = `tag ${release.tag}`;
-    if (!clone) {
-      const { stdout } = await exec(
-        "git",
-        ["ls-remote", "--tags", release.remote ?? "origin", `refs/tags/${release.tag}`, `refs/tags/${release.tag}^{}`],
-        { env: childEnv(env, { GIT_TERMINAL_PROMPT: "0" }), timeout: 30_000 },
-      );
-      if (stdout.trim().length === 0) return { status: "absent" };
-      return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "no local clone is registered to check that it contains the delivery commit" };
-    }
-    await fetchTags(clone, release.remote ?? "origin", deps);
-    let tagCommit: string;
-    try {
-      const resolved = await exec("git", ["-C", clone, "rev-parse", "--verify", "--quiet", `refs/tags/${release.tag}^{commit}`], { env: childEnv(env), timeout: 30_000 });
-      tagCommit = resolved.stdout.trim();
-    } catch (error) {
-      if (exitCode(error) === 1) return { status: "absent" };
-      throw error;
-    }
-    if (!tagCommit) return { status: "absent" };
-    if (!commit) return { status: "unproven", version, reason: "no delivery commit is recorded for this ticket" };
-    return ancestry(clone, commit, tagCommit, version, deps);
-  }
-
-  const version = `npm ${release.package}@${release.version}`;
-  const args = ["view", `${release.package}@${release.version}`, "version", "gitHead", "--json", ...(release.registry ? ["--registry", release.registry] : [])];
-  let stdout: string;
-  try {
-    ({ stdout } = await exec("npm", args, { env: childEnv(env, { NPM_CONFIG_UPDATE_NOTIFIER: "false" }), timeout: 60_000 }));
-  } catch (error) {
-    if (/E404|404 Not Found/.test(failureText(error))) return { status: "absent" };
-    throw error;
-  }
-  if (stdout.trim().length === 0) return { status: "absent" };
-  const found = JSON.parse(stdout) as { version?: string; gitHead?: string } | null;
-  if (!found || typeof found !== "object" || found.version !== release.version) return { status: "absent" };
-  const gitHead = found.gitHead;
-  if (!gitHead || !COMMIT.test(gitHead)) return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "the published package has no gitHead to compare with the delivery commit" };
+  const tag = parseTagName(release.tag);
+  const remote = release.remote ?? "origin";
+  const ref = `refs/tags/${tag}`;
+  const version = `tag ${tag}`;
+  const listing = await exec("git", [...(clone ? ["-C", clone] : []), "ls-remote", "--tags", remote, ref, `${ref}^{}`], { env: gitEnv(env), timeout: 30_000 });
+  const tagCommit = remoteTagCommit(listing.stdout, tag);
+  if (!tagCommit) return { status: "absent" };
   if (!clone) return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "no local clone is registered to check that it contains the delivery commit" };
   if (!commit) return { status: "unproven", version, reason: "no delivery commit is recorded for this ticket" };
-  await fetchTags(clone, "origin", deps);
-  return ancestry(clone, commit, gitHead, version, deps);
+  await exec("git", ["-C", clone, "fetch", "--quiet", "--no-tags", remote, ref], { env: gitEnv(env), timeout: 120_000 });
+  try {
+    await exec("git", ["-C", clone, "cat-file", "-e", `${tagCommit}^{commit}`], { env: gitEnv(env), timeout: 30_000 });
+  } catch (error) {
+    return { status: "unproven", version, commit, reason: `the tag commit ${tagCommit} is not in the local clone after fetching (${redact(failureText(error), env)})` };
+  }
+  return ancestry(clone, commit, tagCommit, version, deps);
 }

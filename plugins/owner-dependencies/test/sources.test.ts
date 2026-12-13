@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { GraphError, type PrSource } from "../server/graph.ts";
-import { childEnv, parseClone, parseCommit, parsePrUrl, parseRelease, prObservation, redact, releaseObservation, type Exec } from "../server/sources.ts";
+import { childEnv, parseClone, parseCommit, parsePrUrl, parseRelease, parseTagName, prObservation, redact, releaseObservation, remoteTagCommit, type Exec } from "../server/sources.ts";
 import { COMMIT, CLONE, scripted, upstream, type Call } from "./support.ts";
 
 const PAT = "s3cr3t-pat-value";
@@ -35,6 +36,7 @@ test("release sources are validated before they reach a command line", () => {
   assert.throws(() => parseRelease({ type: "npm", package: "--evil", version: "1.0.0" }), /not valid/);
   assert.throws(() => parseRelease({ type: "git-tag", remote: "--upload-pack=x", tag: "v1" }), /not usable/);
   assert.throws(() => parseRelease({ type: "git-tag", remote: "origin", tag: "-v1" }), /not usable/);
+  assert.throws(() => parseRelease({ type: "git-tag", remote: "origin", tag: "vgood~0" }), /not usable/);
   assert.deepEqual(parseRelease({ type: "git-tag", remote: "/tmp/r.git", tag: "v1.0.0" }), { kind: "git-tag", remote: "/tmp/r.git", tag: "v1.0.0" });
 });
 
@@ -132,67 +134,106 @@ test("Azure DevOps statuses map to merged (into the default branch or elsewhere)
   assert.deepEqual(await prObservation(ADO, { exec: answer("completed", "refs/heads/release/2").exec, env }), { state: "merged", target: "release/2", defaultBranch: "main" });
 });
 
-test("a git tag counts as released only when it contains the delivery commit", async () => {
-  const release = { kind: "git-tag", tag: "v1.0.0" } as const;
-  const tagCommit = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
-  const fake = upstream({ tagCommit });
-  const found = await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(fake), env: NO_ENV });
+const TAG_COMMIT = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
+const PEELED = "cccc3333cccc3333cccc3333cccc3333cccc3333";
+const TAG_RELEASE = { kind: "git-tag", tag: "v1.0.0" } as const;
+
+test("a git tag counts as released only when the remote has it and it contains the delivery commit", async () => {
+  const fake = upstream({ tagCommit: TAG_COMMIT });
+  const found = await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: scripted(fake), env: NO_ENV });
   assert.deepEqual(found, { status: "contains", version: "tag v1.0.0" });
   assert.deepEqual(fake.calls.map((call) => call.args.join(" ")), [
-    `-C ${CLONE} fetch --tags --quiet origin`,
-    `-C ${CLONE} rev-parse --verify --quiet refs/tags/v1.0.0^{commit}`,
-    `-C ${CLONE} merge-base --is-ancestor ${COMMIT} ${tagCommit}`,
+    `-C ${CLONE} ls-remote --tags origin refs/tags/v1.0.0 refs/tags/v1.0.0^{}`,
+    `-C ${CLONE} fetch --quiet --no-tags origin refs/tags/v1.0.0`,
+    `-C ${CLONE} cat-file -e ${TAG_COMMIT}^{commit}`,
+    `-C ${CLONE} merge-base --is-ancestor ${COMMIT} ${TAG_COMMIT}`,
   ]);
-  assert.deepEqual(await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ tagCommit, contains: false })), env: NO_ENV }), { status: "excludes", version: "tag v1.0.0", commit: COMMIT });
-  assert.deepEqual(await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ tagCommit: null })), env: NO_ENV }), { status: "absent" });
-  const unproven = await releaseObservation({ release, clone: CLONE }, { exec: scripted(upstream({ tagCommit })), env: NO_ENV });
+  assert.deepEqual(await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ tagCommit: TAG_COMMIT, contains: false })), env: NO_ENV }), { status: "excludes", version: "tag v1.0.0", commit: COMMIT });
+  const unproven = await releaseObservation({ release: TAG_RELEASE, clone: CLONE }, { exec: scripted(upstream({ tagCommit: TAG_COMMIT })), env: NO_ENV });
   assert.equal(unproven.status, "unproven");
-  const fetchFails = recorder((call) => (call.args.includes("fetch") ? new Error("fatal: unable to access") : { stdout: "" }));
-  await assert.rejects(releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: fetchFails.exec, env: NO_ENV }), /unable to access/);
+  const fetchFails = recorder((call) => (call.args.includes("fetch") ? new Error("fatal: unable to access") : { stdout: `${TAG_COMMIT}\trefs/tags/v1.0.0\n` }));
+  await assert.rejects(releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: fetchFails.exec, env: NO_ENV }), /unable to access/);
 });
 
-test("without a clone a tag that exists is only reported as unproven", async () => {
+test("only the remote counts: a tag that exists only in the clone is absent and nothing local is consulted", async () => {
+  const fake = upstream({ tagCommit: null });
+  assert.deepEqual(await releaseObservation({ release: { kind: "git-tag", tag: "vlocal" }, clone: CLONE, commit: COMMIT }, { exec: scripted(fake), env: NO_ENV }), { status: "absent" });
+  assert.deepEqual(fake.calls.map((call) => call.args[2]), ["ls-remote"], "no fetch, rev-parse or ancestry test happens for a tag the remote does not have");
+});
+
+test("the remote listing is read for the exact ref name; refs that merely end like it are ignored and a peeled line wins", async () => {
+  const decoy = `${"dddd4444".repeat(5)}\trefs/heads/x/refs/tags/v1.0.0`;
+  const only = upstream({ decoys: [decoy] });
+  assert.deepEqual(await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: scripted(only), env: NO_ENV }), { status: "absent" });
+  assert.equal(remoteTagCommit(`${TAG_COMMIT}\trefs/tags/v1.0.0\n${PEELED}\trefs/tags/v1.0.0^{}\n${decoy}`, "v1.0.0"), PEELED, "an annotated tag is judged by the commit it points at");
+  assert.equal(remoteTagCommit(`${TAG_COMMIT}\trefs/tags/v1.0.0`, "v1.0.0"), TAG_COMMIT);
+  assert.equal(remoteTagCommit(`${TAG_COMMIT}\trefs/tags/v1.0.0.1`, "v1.0.0"), undefined);
+  assert.equal(remoteTagCommit("garbage\trefs/tags/v1.0.0", "v1.0.0"), undefined);
+});
+
+test("tag names are exact: revision syntax, wildcards and anything git refuses are not accepted", () => {
+  for (const bad of ["vgood~0", "vgood^", "v1^{}", "v1:x", "a..b", "@{u}", "@", "v*", "v?", "v[1]", "-v1", "v 1", "v1\n", "v1.lock", "v1.", "/v1", "v1/", "a//b", ".hidden", "a/.b", "back\\slash", ""]) {
+    assert.throws(() => parseTagName(bad), /not usable/, JSON.stringify(bad));
+    assert.throws(() => parseRelease({ type: "git-tag", tag: bad, remote: "origin" }), /not usable/, JSON.stringify(bad));
+  }
+  for (const good of ["v1.0.0", "release/2026.12", "kit-1.2.3-rc.1", "v1@2"]) assert.equal(parseTagName(good), good);
+});
+
+test("a tag commit that cannot be fetched, or a delivery commit the clone does not have, is unproven rather than released", async () => {
+  const missing = recorder((call) => {
+    if (call.args.includes("ls-remote")) return { stdout: `${TAG_COMMIT}\trefs/tags/v1.0.0\n` };
+    if (call.args.includes("cat-file")) return Object.assign(new Error("fatal: Not a valid object name"), { code: 128 });
+    return { stdout: "" };
+  });
+  const found = await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: missing.exec, env: NO_ENV });
+  assert.equal(found.status, "unproven");
+  const noCommitInClone = recorder((call) => {
+    if (call.args.includes("ls-remote")) return { stdout: `${TAG_COMMIT}\trefs/tags/v1.0.0\n` };
+    if (call.args.includes("merge-base")) return Object.assign(new Error("fatal: Not a valid commit name"), { code: 128 });
+    return { stdout: "" };
+  });
+  assert.equal((await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: noCommitInClone.exec, env: NO_ENV })).status, "unproven");
+});
+
+test("without a clone a tag that the remote has is only reported as unproven", async () => {
   const release = { kind: "git-tag", tag: "v1.0.0", remote: "/tmp/r.git" } as const;
-  const seen = upstream({ tagCommit: "bbbb2222" });
+  const seen = upstream({ tagCommit: TAG_COMMIT });
   const found = await releaseObservation({ release, commit: COMMIT }, { exec: scripted(seen), env: NO_ENV });
   assert.equal(found.status, "unproven");
   assert.deepEqual(seen.calls[0]!.args, ["ls-remote", "--tags", "/tmp/r.git", "refs/tags/v1.0.0", "refs/tags/v1.0.0^{}"]);
   assert.deepEqual(await releaseObservation({ release }, { exec: scripted(upstream()), env: NO_ENV }), { status: "absent" });
 });
 
-test("an npm version counts as released only when its gitHead contains the delivery commit", async () => {
-  const release = { kind: "npm", package: "@sc/kit", version: "1.2.3", registry: "https://r.example/npm/" } as const;
-  const head = "cccc3333cccc3333cccc3333cccc3333cccc3333";
-  const fake = upstream({ npm: { version: "1.2.3", gitHead: head } });
-  assert.deepEqual(await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(fake), env: NO_ENV }), { status: "contains", version: "npm @sc/kit@1.2.3" });
-  assert.deepEqual(fake.calls[0]!.args, ["view", "@sc/kit@1.2.3", "version", "gitHead", "--json", "--registry", "https://r.example/npm/"]);
-  assert.equal(fake.calls.at(-1)!.args.join(" "), `-C ${CLONE} merge-base --is-ancestor ${COMMIT} ${head}`);
-  assert.equal((await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ npm: { version: "1.2.3", gitHead: head }, contains: false })), env: NO_ENV })).status, "excludes");
-  assert.equal((await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ npm: { version: "1.2.3" } })), env: NO_ENV })).status, "unproven", "no gitHead is not proof");
-  assert.equal((await releaseObservation({ release, commit: COMMIT }, { exec: scripted(upstream({ npm: { version: "1.2.3", gitHead: head } })), env: NO_ENV })).status, "unproven", "no clone is not proof");
-  assert.deepEqual(await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: scripted(upstream({ npm: null })), env: NO_ENV }), { status: "absent" });
-  const empty = recorder(() => ({ stdout: "" }));
-  assert.deepEqual(await releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: empty.exec, env: NO_ENV }), { status: "absent" });
-  const broken = Object.assign(new Error("Command failed"), { stderr: "npm error code ECONNREFUSED" });
-  await assert.rejects(releaseObservation({ release, clone: CLONE, commit: COMMIT }, { exec: recorder(() => broken).exec, env: NO_ENV }), /Command failed/);
+test("an npm version is only recorded: it is validated but nothing ever queries it", () => {
+  assert.deepEqual(parseRelease({ type: "npm", package: "@sc/kit", version: "1.2.3" }), { kind: "npm", package: "@sc/kit", version: "1.2.3" });
+  const source = readFileSync(join(import.meta.dirname, "..", "server", "sources.ts"), "utf8");
+  assert.ok(!/exec\(\s*["']npm["']/.test(source), "no npm command is run");
+  assert.ok(!/gitHead/.test(source), "no gitHead lookup remains");
 });
 
-test("child processes get the environment they need and never the Azure DevOps PAT", async () => {
-  const secrets = { AZURE_DEVOPS_PAT: PAT, SOME_API_KEY: "k", AWS_SECRET_ACCESS_KEY: "a", PASEO_AGENT_ID: "x" };
-  const base = { PATH: "/usr/bin", HOME: "/home/me", GH_TOKEN: "gh", npm_config_registry: "https://r.example/", SSH_AUTH_SOCK: "/s", ...secrets };
-  const env = childEnv(base);
-  assert.deepEqual(Object.keys(env).sort(), ["GH_TOKEN", "HOME", "PATH", "SSH_AUTH_SOCK", "npm_config_registry"]);
+test("each child process gets the environment it needs; GH_TOKEN reaches gh only and nothing gets the Azure DevOps PAT", async () => {
+  const secrets = { AZURE_DEVOPS_PAT: PAT, SOME_API_KEY: "k", AWS_SECRET_ACCESS_KEY: "a", PASEO_AGENT_ID: "x", NPM_TOKEN: "n", npm_config__authToken: "t" };
+  const base = { PATH: "/usr/bin", HOME: "/home/me", GH_TOKEN: "gh", GITHUB_TOKEN: "gh2", npm_config_registry: "https://r.example/", SSH_AUTH_SOCK: "/s", ...secrets };
+  assert.deepEqual(Object.keys(childEnv("git", base)).sort(), ["HOME", "PATH", "SSH_AUTH_SOCK"]);
+  assert.deepEqual(Object.keys(childEnv("curl", base)).sort(), ["HOME", "PATH", "SSH_AUTH_SOCK"]);
+  assert.deepEqual(Object.keys(childEnv("paseo", base, { PASEO_HOME: "/h" })).sort(), ["HOME", "PASEO_HOME", "PATH", "SSH_AUTH_SOCK"]);
+  assert.deepEqual(Object.keys(childEnv("gh", base)).sort(), ["GITHUB_TOKEN", "GH_TOKEN", "HOME", "PATH", "SSH_AUTH_SOCK"].sort());
 
   const gh = upstream({ pr: { state: "MERGED", base: "main", defaultBranch: "main", commit: COMMIT } });
   await prObservation({ kind: "github", url: "u", repo: "a/b", number: 1 }, { exec: scripted(gh), env: base });
-  const git = upstream({ tagCommit: "bbbb2222" });
-  await releaseObservation({ release: { kind: "git-tag", tag: "v1" }, clone: CLONE, commit: COMMIT }, { exec: scripted(git), env: base });
-  const npm = upstream({ npm: { version: "1.0.0", gitHead: "dddd4444" } });
-  await releaseObservation({ release: { kind: "npm", package: "kit", version: "1.0.0" }, clone: CLONE, commit: COMMIT }, { exec: scripted(npm), env: base });
-  const calls = [...gh.calls, ...git.calls, ...npm.calls];
-  assert.ok(calls.length >= 8);
+  const git = upstream({ tagCommit: TAG_COMMIT });
+  await releaseObservation({ release: TAG_RELEASE, clone: CLONE, commit: COMMIT }, { exec: scripted(git), env: base });
+  const calls = [...gh.calls, ...git.calls];
+  assert.ok(calls.length >= 6);
   for (const call of calls) {
     for (const secret of Object.keys(secrets)) assert.equal(call.env?.[secret], undefined, `${call.command} must not see ${secret}`);
     assert.equal(call.env?.PATH, "/usr/bin", `${call.command} keeps PATH`);
+    assert.equal(call.env?.GH_TOKEN, call.command === "gh" ? "gh" : undefined, `${call.command} and GH_TOKEN`);
   }
+});
+
+test("the Azure DevOps curl call gets no GH_TOKEN and no PAT in its environment", async () => {
+  const { exec, calls } = recorder((call) => ({ stdout: call.args.at(-1)!.includes("/pullrequests/") ? `${JSON.stringify({ status: "active" })}\n200` : "" }));
+  await prObservation(ADO, { exec, env: { AZURE_DEVOPS_PAT: PAT, GH_TOKEN: "gh", PATH: "/usr/bin" } });
+  assert.deepEqual(Object.keys(calls[0]!.env ?? {}), ["PATH"]);
 });

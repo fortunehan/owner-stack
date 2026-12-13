@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { emptyGraph, type Graph } from "./graph.ts";
+import { adoptStored, emptyGraph, type Graph } from "./graph.ts";
 
 export interface Store {
   read(): Graph;
@@ -18,7 +18,7 @@ function parse(text: string, file: string): Graph {
   if (!graph || graph.version !== 1 || typeof graph.batches !== "object" || graph.batches === null) {
     throw new Error(`Dependency graph ${file} has an unknown format. Fix or move the file; it was not overwritten.`);
   }
-  return graph as Graph;
+  return adoptStored(graph as Graph);
 }
 
 export function graphFile(home: string): string {

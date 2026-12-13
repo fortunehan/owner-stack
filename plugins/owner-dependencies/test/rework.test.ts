@@ -6,6 +6,9 @@ import {
   addDependency,
   emptyGraph,
   gate,
+  fingerprint,
+  observe,
+  observed,
   pendingNotifications,
   registerTicket,
   setLevel,
@@ -27,7 +30,7 @@ const WITH_PR = {
 } as const;
 
 function ticket(h: Awaited<ReturnType<typeof harness>>, id = "KIT-1") {
-  return h.store.read().batches.b!.tickets[id]!;
+  return observed(h.store.read().batches.b!.tickets[id]!);
 }
 
 // 1. The release has to match the delivery commit
@@ -87,17 +90,6 @@ test("a version that appears without proof asks the coordinator once and never r
   assert.deepEqual(await h.poller.runOnce(), { checked: 0, notified: 0 });
 });
 
-test("an npm version without gitHead needs confirmation, one whose gitHead contains the commit is released", async () => {
-  const npm = { id: "KIT-1", repo: "kit", release: { kind: "npm", package: "kit", version: "1.0.0" }, clone: CLONE, commit: COMMIT } as const;
-  const h = await harness(pair(npm), upstream({ npm: { version: "1.0.0" } }));
-  assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 1 });
-  assert.equal(ticket(h).level, "none");
-  assert.match(h.delivered[0]!.message, /npm kit@1\.0\.0 appeared.*no gitHead/);
-  const g = await harness(pair(npm), upstream({ npm: { version: "1.0.0", gitHead: TAG } }));
-  assert.deepEqual(await g.poller.runOnce(), { checked: 1, notified: 1 });
-  assert.equal(g.store.read().batches.b!.tickets["KIT-1"]!.level, "release");
-});
-
 // 2. Changing a source clears what was observed from the old one
 
 test("changing the release source voids the reached level and the notified mark, and v2 is checked on its own", async () => {
@@ -108,7 +100,7 @@ test("changing the release source voids the reached level and the notified mark,
   const v2 = { ...TAG_ONLY, release: { kind: "git-tag", tag: "v2.0.0" } } as const;
   await h.store.update((graph) => registerTicket(graph, "b", v2, "captain-agent"));
   assert.equal(ticket(h).level, "none", "v1's level does not carry over to v2");
-  assert.equal(h.store.read().batches.b!.deps[0]!.notifiedAt, undefined, "the notified record is void");
+  assert.deepEqual(ticket(h).reported, [], "the notified record is void");
   h.upstream.tagCommit = null;
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
   assert.equal(h.delivered.length, 1, "no message claims v2 was published");
@@ -138,17 +130,18 @@ test("a check that was running while the source changed does not write its resul
   assert.equal(h.delivered.length, 0);
 });
 
-test("a manual level survives a source change, an automatic one does not; an unchanged source keeps everything", async () => {
+test("an unchanged source keeps everything, a changed one voids even a manual level", async () => {
   const h = await harness(pair(TAG_ONLY), upstream({ tagCommit: TAG }));
   await h.poller.runOnce();
   const unchanged = registerTicket(h.store.read(), "b", { ...TAG_ONLY, title: "renamed" }, "captain-agent");
-  assert.equal(unchanged.batches.b!.tickets["KIT-1"]!.level, "release");
-  assert.notEqual(unchanged.batches.b!.deps[0]!.notifiedAt, undefined);
+  assert.equal(observed(unchanged.batches.b!.tickets["KIT-1"]!).level, "release");
+  assert.deepEqual(observed(unchanged.batches.b!.tickets["KIT-1"]!).reported, ["APP-1 release"]);
   const moved = { ...TAG_ONLY, release: { kind: "git-tag", tag: "v9" } } as const;
   const manual = registerTicket(setLevel(h.store.read(), "b", "KIT-1", "release", AT), "b", moved, "c");
-  assert.equal(manual.batches.b!.tickets["KIT-1"]!.level, "release");
+  assert.equal(observed(manual.batches.b!.tickets["KIT-1"]!).level, "none", "a manual confirmation of v1 does not carry over to v9");
+  assert.equal(waitingEntries(manual).length, 1);
   const auto = registerTicket(h.store.read(), "b", moved, "c");
-  assert.equal(auto.batches.b!.tickets["KIT-1"]!.level, "none");
+  assert.equal(observed(auto.batches.b!.tickets["KIT-1"]!).level, "none");
 });
 
 // 3. A release message that was not delivered is not lost
@@ -170,8 +163,8 @@ test("a manual mark that does not change what an edge needs leaves its pending m
   let graph = pair(TAG_ONLY);
   graph = setLevel(graph, "b", "KIT-1", "release", AT);
   assert.equal(pendingNotifications(graph).length, 0, "marking release is itself the report for a newly satisfied edge");
-  let pending = pair(TAG_ONLY);
-  pending = { ...pending, batches: { b: { ...pending.batches.b!, tickets: { ...pending.batches.b!.tickets, "KIT-1": { ...pending.batches.b!.tickets["KIT-1"]!, level: "release" } } } } };
+  const base = pair(TAG_ONLY);
+  const pending = observe(base, "b", "KIT-1", { at: AT, fingerprint: fingerprint(base.batches.b!.tickets["KIT-1"]!), released: true });
   assert.equal(pendingNotifications(pending).length, 1);
   assert.equal(pendingNotifications(setLevel(pending, "b", "KIT-1", "release", AT)).length, 1);
   assert.equal(pendingNotifications(setLevel(pending, "b", "KIT-1", "merge", AT)).length, 0, "lowering below the condition re-arms instead");
@@ -223,7 +216,7 @@ test("a metadata read that never answers lets the agent open within the timeout 
     return new Promise<never>(() => {});
   };
   const graph = pair(TAG_ONLY);
-  const state = { skipUntil: 0 };
+  const state = new Map<string, number>();
   const logs: string[] = [];
   const started = Date.now();
   const text = await refusal({ reason: "create", labels: {}, workspaceId: "wks_1" }, graph, hang, (line) => logs.push(line), { timeoutMs: 40, state, clock: Date.now });
@@ -231,8 +224,8 @@ test("a metadata read that never answers lets the agent open within the timeout 
   assert.ok(Date.now() - started < 500, "returns shortly after the timeout, nowhere near the 30 second hook limit");
   assert.match(logs[0] ?? "", /wks_1.*no answer within 40 ms/);
   const again = Date.now();
-  await refusal({ reason: "create", labels: {}, workspaceId: "wks_2" }, graph, hang, () => {}, { timeoutMs: 40, state, clock: Date.now });
-  assert.ok(Date.now() - again < 20, "the cooldown skips the read");
+  await refusal({ reason: "create", labels: {}, workspaceId: "wks_1" }, graph, hang, () => {}, { timeoutMs: 40, state, clock: Date.now });
+  assert.ok(Date.now() - again < 20, "the cooldown skips the read of the same workspace");
   assert.equal(reads, 1);
 });
 

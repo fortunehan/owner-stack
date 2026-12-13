@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { registerTicket } from "../server/graph.ts";
+import { observed, registerTicket } from "../server/graph.ts";
 import { createOperations } from "../server/operations.ts";
 import { createPoller } from "../server/poller.ts";
 import type { Exec } from "../server/sources.ts";
@@ -83,8 +83,8 @@ test("a failing source records a redacted error and keeps the level", async () =
   });
   await poller.runOnce();
   const ticket = store.read().batches.b!.tickets["KIT-1"]!;
-  assert.equal(ticket.level, "none");
-  assert.match(ticket.error ?? "", /Release check failed: remote said token \*\*\* is bad/);
+  assert.equal(observed(ticket).level, "none");
+  assert.match(observed(ticket).error ?? "", /Release check failed: remote said token \*\*\* is bad/);
 });
 
 test("a ticket with a PR is not checked for release before its PR merged", async () => {

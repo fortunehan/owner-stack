@@ -1,4 +1,16 @@
-import { formatNotification, markNotified, observe, pendingNotifications, rank, sourceKey, watchTargets, type Observation } from "./graph.ts";
+import {
+  clearDeliveryFailure,
+  deliveryFailure,
+  fingerprint,
+  formatNotification,
+  markNotified,
+  observe,
+  pendingNotifications,
+  rank,
+  recordDeliveryFailure,
+  watchTargets,
+  type Observation,
+} from "./graph.ts";
 import { intoDefaultBranch, prObservation, redact, releaseObservation, type SourceDeps } from "./sources.ts";
 import type { Store } from "./store.ts";
 
@@ -21,28 +33,22 @@ export interface RunSummary {
   notified: number;
 }
 
-interface Failing {
-  count: number;
-  nextAt: number;
-}
-
 export function createPoller(deps: PollerDeps) {
   const { store, sources, now, deliver, notifyUser, log } = deps;
   const clock = deps.clock ?? Date.now;
   const backoffBase = deps.backoffBaseMs ?? 60_000;
   const backoffMax = deps.backoffMaxMs ?? 30 * 60_000;
-  const failing = new Map<string, Failing>();
   let running: Promise<RunSummary> | undefined;
 
   async function check(): Promise<number> {
     let checked = 0;
-    for (const { batch, ticket } of watchTargets(store.read())) {
-      const seen: Observation = { at: now(), sourceKey: sourceKey(ticket) };
+    for (const { batch, ticket, state } of watchTargets(store.read())) {
+      const seen: Observation = { at: now(), fingerprint: fingerprint(ticket) };
       const errors: string[] = [];
-      let commit = ticket.commit ?? ticket.deliveryCommit;
-      let delivered = !ticket.pr || ticket.prState === "merged" || rank(ticket.level) >= rank("merge");
+      let commit = ticket.commit ?? state.deliveryCommit;
+      let delivered = !ticket.pr || state.prState === "merged" || rank(state.level) >= rank("merge");
 
-      if (ticket.pr && rank(ticket.level) < rank("merge")) {
+      if (ticket.pr && rank(state.level) < rank("merge")) {
         try {
           const pr = await prObservation(ticket.pr, sources);
           if (pr.state !== "merged") {
@@ -63,7 +69,7 @@ export function createPoller(deps: PollerDeps) {
         }
       }
 
-      if (ticket.release && rank(ticket.level) < rank("release") && delivered) {
+      if (ticket.release?.kind === "git-tag" && rank(state.level) < rank("release") && delivered) {
         try {
           const found = await releaseObservation({ release: ticket.release, clone: ticket.clone, commit }, sources);
           if (found.status === "contains") {
@@ -74,10 +80,7 @@ export function createPoller(deps: PollerDeps) {
             seen.unproven = null;
           } else if (found.status === "unproven") {
             seen.releaseNote = null;
-            seen.unproven = {
-              key: found.version,
-              text: `${found.version} appeared, but it cannot be shown to contain the delivery commit${found.commit ? ` ${found.commit}` : ""} (${found.reason}).`,
-            };
+            seen.unproven = `${found.version} appeared, but it cannot be shown to contain the delivery commit${found.commit ? ` ${found.commit}` : ""} (${found.reason}).`;
           } else {
             seen.releaseNote = null;
             seen.unproven = null;
@@ -98,12 +101,12 @@ export function createPoller(deps: PollerDeps) {
     return checked;
   }
 
+  /** Records the failure in the graph file, so a rebuilt poller or a restart keeps the backoff and does not raise the alarm again. */
   async function unreachable(coordinator: string, batch: string, error: Error): Promise<void> {
-    const state = failing.get(coordinator) ?? { count: 0, nextAt: 0 };
-    state.count += 1;
-    state.nextAt = clock() + Math.min(backoffBase * 2 ** (state.count - 1), backoffMax);
-    failing.set(coordinator, state);
-    if (state.count > 1) return;
+    const failures = (deliveryFailure(store.read(), coordinator)?.failures ?? 0) + 1;
+    const retryAt = clock() + Math.min(backoffBase * 2 ** (failures - 1), backoffMax);
+    await store.update((graph) => recordDeliveryFailure(graph, coordinator, retryAt));
+    if (failures > 1) return;
     log(`could not deliver to ${coordinator} for batch ${batch}; will retry with backoff: ${error.message}`);
     try {
       await notifyUser(
@@ -121,11 +124,11 @@ export function createPoller(deps: PollerDeps) {
     for (const note of pendingNotifications(store.read())) {
       const message = formatNotification(note, store.read());
       if (note.coordinator) {
-        const state = failing.get(note.coordinator);
-        if (state && clock() < state.nextAt) continue;
+        const trouble = deliveryFailure(store.read(), note.coordinator);
+        if (trouble && clock() < trouble.retryAt) continue;
         try {
           await deliver(note.coordinator, message);
-          failing.delete(note.coordinator);
+          if (trouble) await store.update((graph) => clearDeliveryFailure(graph, note.coordinator));
         } catch (error) {
           await unreachable(note.coordinator, note.batch, error as Error);
           continue;
@@ -133,13 +136,14 @@ export function createPoller(deps: PollerDeps) {
       }
       await store.update((graph) => markNotified(graph, note.batch, note.edges, now(), note.confirmations));
       sent += 1;
-      const key = [...note.edges.map((edge) => `${edge.ticket}<-${edge.on}:${edge.condition}`), ...note.confirmations.map((item) => `${item.ticket}?${item.key}`)].join(",");
+      const key = [...note.edges.map((edge) => `${edge.ticket}<-${edge.on}:${edge.condition}`), ...note.confirmations.map((item) => `${item.ticket}?${item.fingerprint}`)].join(",");
       try {
         await notifyUser(note.edges.length > 0 ? `Dependencies released: ${note.batch}` : `Release needs confirmation: ${note.batch}`, message, `${note.batch}:${key}`);
       } catch (error) {
         log(`user notification failed: ${(error as Error).message}`);
       }
     }
+    await store.update((graph) => clearDeliveryFailure(graph));
     return sent;
   }
 
