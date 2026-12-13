@@ -24,8 +24,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["paseo-owner"]
-OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "AGENTS.md"]
+OWN_SKILLS = ["owner-mode", "setup-owner-stack"]
+OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "plugins/paseo-worktree-project/"]
+OWN_FILES = {".gitmodules", "plugins/rex-pack", "AGENTS.md"}
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
 SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".mjs", ".cjs", ".js", ".ts", ".rb", ".pl", ".ps1"}
@@ -132,7 +133,7 @@ def check() -> int:
         changed[path] = "A"
     outside = sorted(
         f for f, mark in changed.items()
-        if not any(f.startswith(p) for p in OWN_PATHS) and not (mark == "D" and is_removed(f))
+        if f not in OWN_FILES and not any(f.startswith(p) for p in OWN_PATHS) and not (mark == "D" and is_removed(f))
     )
     if outside:
         problems.append("改到了自有路径以外的文件（上游文件要么原样留，要么列进“不取的上游内容”整个删）：\n  " + "\n  ".join(outside))
@@ -149,18 +150,33 @@ def check() -> int:
         skill_md = ROOT / "skills" / name / "SKILL.md"
         if not skill_md.exists():
             problems.append(f"自有技能缺少 SKILL.md：{name}")
-        elif not re.search(rf"^name: {re.escape(name)}$", skill_md.read_text(encoding="utf-8"), re.M):
-            problems.append(f"自有技能的 name 与目录名不一致：{name}")
+            continue
+        text = skill_md.read_text(encoding="utf-8")
+        front, separator, body = text.partition("\n---\n")
+        header = front.splitlines()
+        fields = {line.partition(": ")[0] for line in header[1:]}
+        expected = {"name", "description"}
+        if name == "setup-owner-stack":
+            expected.add("disable-model-invocation")
+        if (not separator or not body.strip() or header[:1] != ["---"] or fields != expected or len(header) != len(expected) + 1
+                or f"name: {name}" not in header or not any(re.match(r"description: \S", line) for line in header)
+                or explicit_only(text) != (name == "setup-owner-stack")):
+            problems.append(f"自有技能的元数据或触发方式不符：{name}")
+        for doc in skill_md.parent.rglob("*.md"):
+            for target in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", doc.read_text(encoding="utf-8")):
+                path = (doc.parent / target).resolve()
+                if not path.is_relative_to(skill_md.parent.resolve()) or not path.is_file():
+                    problems.append(f"技能内资源不可用：{doc.name} -> {target}")
 
     listed = set(re.findall(r"`([a-z-]+)`", "\n".join(
-        line for line in (ROOT / "skills/paseo-owner/principles.md").read_text(encoding="utf-8").split("\n")
+        line for line in (ROOT / "skills/owner-mode/references/principles.md").read_text(encoding="utf-8").split("\n")
         if line.startswith("| ")
     )))
     have = {name[len("principle-"):] for name in repo_skills() if name.startswith("principle-")}
     if have - listed:
-        problems.append("仓库里有、paseo-owner/principles.md 没安排时机的原则：" + "、".join(sorted(have - listed)))
+        problems.append("仓库里有、owner-mode/references/principles.md 没安排时机的原则：" + "、".join(sorted(have - listed)))
     if listed - have:
-        problems.append("paseo-owner/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
+        problems.append("owner-mode/references/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
 
     rows = sources()
     if not rows:
@@ -173,7 +189,7 @@ def check() -> int:
         print("\n".join(problems))
         return 1
     print(
-        f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS)} 个自有路径内，"
+        f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS) + len(OWN_FILES)} 个自有路径内，"
         f"另有 {len(removed())} 处上游内容整个不取；对照表 {len(rows)} 行的来源文件上游都在"
     )
     hits = dangling()
@@ -308,7 +324,12 @@ def link(agents: list[str]) -> int:
     backup_root = Path.home() / ".cache/owner-stack" / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
     names = repo_skills()
     refused = 0
-    for agent in agents or list(dirs):
+    selected = list(dict.fromkeys(agents or dirs))
+    stale_links = {
+        agent: [dest for dest in dirs[agent].iterdir() if here(dest) and not dest.exists()]
+        for agent in selected if dirs[agent].is_dir()
+    }
+    for agent in selected:
         base = dirs[agent]
         if not base.is_dir():
             if agents:
@@ -345,7 +366,7 @@ def link(agents: list[str]) -> int:
             else:
                 dest.symlink_to(src)
                 done += 1
-        stale = [d for d in sorted(base.iterdir()) if here(d) and not d.exists()]
+        stale = [dest for dest in stale_links[agent] if dest.is_symlink() and not dest.exists()]
         for dest in stale:
             dest.unlink()
             print(f"已清掉失效的软链  {dest}")

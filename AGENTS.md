@@ -8,7 +8,7 @@
 默认直接提交到 `main` 并推送，不开 PR。
 有下面任一情况时开 PR，CI 通过后再合入：
 
-- 改了脚本或 CI 检查的东西：`.github/` 下的脚本与工作流、`mirror-assets/` 下的脚本、技能里的脚本（如 `wait-agents.sh`）。
+- 改了脚本或 CI 检查的东西：`.github/` 下的脚本与工作流、`mirror-assets/` 下的脚本、技能里的脚本（如 `skills/owner-mode/scripts/wait_agents.py`）。
 - 一次改动跨多个技能，或希望以后能整组回滚。
 - 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
 

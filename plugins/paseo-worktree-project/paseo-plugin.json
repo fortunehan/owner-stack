@@ -1,0 +1,5 @@
+{
+  "id": "owner-worktree-project",
+  "name": "Owner Stack: Worktree Project",
+  "requirements": { "paseo": ">=0.21.1" }
+}
