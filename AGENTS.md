@@ -13,6 +13,8 @@
 - 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
+跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准。
+fork 在 `owner-mode` 里只多了 `references/cross-repo.md` 和 `SKILL.md` 里引用它的一行；合并后保留它们，并回看这份参考是否还对得上 owner-mode 的新文本。
 拿不准属于哪类时，开 PR。
 
 两种方式都在工作树里改，克隆留在 `main`，提交前跑 `python3 .github/scripts/stack.py check`。
