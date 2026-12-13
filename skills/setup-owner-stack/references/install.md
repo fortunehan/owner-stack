@@ -35,6 +35,12 @@ paseo plugin ls owner-worktree-project --home "$home" --json
 其他来源的 rex-pack 不接管，仍按上一条手动处理；回退到旧版时把启动器和技能链接指回保留的旧目录。
 回滚只移除确认属于本次的启动器、技能链接和预览列出的版本目录，保留任务、报告和用户配置。
 
+在 Rex 终端运行 `rex-pack view --once` 可以核对当前会话的子会话和工作区。
+需要快捷键时，按[会话面板说明](https://github.com/lideming0815/owner-stack/blob/main/plugins/rex-session-panel/README.md)在 Rex 配置中加载插件，按 `⇧⌘J` 打开，按 `q` 关闭。
+`init rex` 不改 Rex 的按键配置。
+卸载快捷键时移除对应的 `dofile` 行，运行 `rex config check && rex config reload`。
+回退旧版前先结束使用新版的任务并保留日志，旧版可能无法读取新版写入的提示和答复字段。
+
 个人角色不进仓库，切换平台不改写任一端的配置。
 从 Paseo Profile 迁移时，用 `rex-pack config set <id>.use <内置 worker>` 定义人选，保存在 `~/.config/rex-pack/config.json`。
 用小写英文别名作派单 ID，把展示名、选人备注、模型和推理强度分别写入同一条目的 `.name`、`.notes`、`.model` 和 `.effort`。

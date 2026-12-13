@@ -7,7 +7,7 @@
 pstack 里有两层东西：一个 agent 怎么把一件事做好的手艺，和谁来做、按什么步骤走、用哪个模型的指挥。
 本仓库留下手艺，把指挥换成 `owner-mode` 加 Paseo 或 rex-pack。
 
-- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`.github/`、`.gitmodules`、`GLOSSARY.md` 和 `plugins/rex-pack` 子模块。
+- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`plugins/rex-session-panel/`、`.github/`、`.gitmodules`、`GLOSSARY.md` 和 `plugins/rex-pack` 子模块。
 - 上游内容要么原样留着，要么列进下面的“不取的上游内容”整个删掉，不做局部修改。
 - 仓库里有什么，安装的人就装到什么：不想要的上游技能在这里删，不靠安装工具逐个关。
 

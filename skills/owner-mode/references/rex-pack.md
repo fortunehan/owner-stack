@@ -15,6 +15,10 @@ rex-pack status "$job"
 rex-pack result "$job" --keep
 ```
 
+用 `rex-pack view --session "$session" --once` 按工作区查看子会话、报告和 CI 概况。
+在 Rex 里启用会话面板快捷键后，按 `⇧⌘J` 也能查看。
+面板只读，仍用 `wait` 和 `status` 核实任务状态，用 `result` 收报告。
+
 默认在所有者已核实的工作区共享目录，执行者不碰 Git，所有者按授权提交。
 只在允许自动建分支、建树和执行者提交时才加 `--worktree`，它从当前提交出发并附加提交要求，不带未提交内容。
 只读评审和验收在实际候选目录另起 job，不加该参数。
