@@ -89,6 +89,7 @@ python3 .github/scripts/stack.py update        # 以后更新：拉取、补链�
 - `python3 .github/scripts/stack.py status` 看软链现状，`unlink` 撤销，`link claude codex` 只链指定的几家。
 - 提交前运行 `python3 .github/scripts/stack.py check` 和 `python3 .github/scripts/test_sync.py`。
 - 平台与插件回归运行 `python3 .github/scripts/test_owner.py` 和 `node --test .github/scripts/test_worktree.mjs`（Node 24 以上）。
+- 本机 Paseo 的负责人与执行者 profile 模板见 [profiles.md](profiles.md)；协作约定写在执行者 profile 里，不同步进全局规则文件。
 
 ## 与上游的关系
 
