@@ -1,8 +1,11 @@
 # Rex 与 rex-pack
 
-用 `rex-pack workers --check` 核实登录，用 `rex-pack playbooks` 核对当前仓库可用的角色、覆盖和错误。
-遵守用户明示的 Playbook 和角色选择，不把 `owner-stack` 当全局默认；缺人或职责冲突先处理，不自选替代模型。
-按配套技能读取生效的 Playbook 正文，按职责选人；角色有覆盖时才补上对应的 `-m`、`-e` 或 `--speed`。
+每次派单前运行 `rex-pack workers --configured --check`，按用户指定的人选或 `name` 和 `notes` 选人，取 `id` 作为下方的 `worker`。
+核对模型、推理强度、权限、安装和登录；`check: null` 表示不能探测登录，Pi 原生不询问权限。
+缺人、职责冲突或版本不支持时先处理，不自选替代模型。
+备注只给所有者选人，不是授权，也不自动传给执行者；把本票职责和限制写进派单。
+日常派单不需要 Playbook。
+仅当用户点名特殊编排时，按配套技能用 `rex-pack playbooks` 核对生效范围、错误和正文，按需传入覆盖的 `-m`、`-e` 或 `--speed`。
 共享后台不能从 `REX_BLOCK`、`rex whoami` 或焦点猜目标，核实 session 和父 block，无法核实就问。
 
 ```sh
