@@ -80,7 +80,8 @@ jobs:
                       "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
                       "规则同步脚本:python3 .github/scripts/test_sync.py" \
                       "协作平台:python3 .github/scripts/test_owner.py" \
-                      "工作树归组:node --test .github/scripts/test_worktree.mjs"; do
+                      "工作树归组:node --test .github/scripts/test_worktree.mjs" \
+                      "依赖插件:node --test plugins/owner-dependencies/test/*.test.ts"; do
             label=${step%%:*}
             if output=$(${step#*:} 2>&1); then
               printf -- '- %s：通过\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
