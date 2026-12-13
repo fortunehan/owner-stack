@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { isAbsolute, join } from "node:path";
+import { join } from "node:path";
 import { GraphError, type PrSource, type ReleaseSource } from "./graph.ts";
 
 export type Exec = (
@@ -18,7 +18,6 @@ const DEFAULT_ADO_PROXY = "http://127.0.0.1:7890";
 
 const ENV_KEEP = new Set([
   "PATH", "HOME", "USER", "LOGNAME", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR", "TERM", "SHELL",
-  "SSH_AUTH_SOCK", "GIT_SSH", "GIT_SSH_COMMAND",
   "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME",
   "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "no_proxy", "all_proxy",
   "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
@@ -42,106 +41,63 @@ export function childEnv(command: string, env: NodeJS.ProcessEnv, extra: NodeJS.
   return { ...kept, ...extra };
 }
 
+/**
+ * Parses an address that is stored and passed to other programs. Credentials, query strings and fragments are
+ * refused, and no message repeats the value, because it may be a secret.
+ */
 function parseUrl(raw: string, what: string): URL {
+  if (raw.includes("?") || raw.includes("#")) {
+    throw new GraphError(`${what} must not contain a query string or a fragment (? or #). Remove them; the value is not repeated here because it may hold a secret.`);
+  }
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new GraphError(`${what} "${raw}" is not a URL.`);
+    throw new GraphError(`${what} is not a URL.`);
   }
-  if (url.password || (url.username && /^https?:$/.test(url.protocol))) {
-    throw new GraphError(`${what} must not contain credentials (user:password@). Remove them and use the daemon's own git, gh or npm login.`);
+  if (url.password || url.username) {
+    throw new GraphError(`${what} must not contain credentials (user:password@). Remove them and use the daemon's own gh login.`);
   }
   return url;
 }
 
+const GITHUB_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+
 export function parsePrUrl(raw: string): PrSource {
   const url = parseUrl(raw, "PR address");
   const parts = url.pathname.split("/").filter(Boolean);
+  const unsupported = new GraphError(
+    "PR address is not supported. Use https://github.com/<owner>/<repo>/pull/<n> or https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>.",
+  );
+  if (url.protocol !== "https:") throw unsupported;
   if (url.hostname === "github.com" && parts.length >= 4 && parts[2] === "pull" && /^\d+$/.test(parts[3] ?? "")) {
+    if (!GITHUB_NAME.test(parts[0]!) || !GITHUB_NAME.test(parts[1]!)) {
+      throw new GraphError("GitHub owner and repository names must start with a letter, digit or underscore.");
+    }
     return { kind: "github", url: raw, repo: `${parts[0]}/${parts[1]}`, number: Number(parts[3]) };
   }
   if (url.hostname === "dev.azure.com" && parts.length >= 6 && parts[2] === "_git" && parts[4] === "pullrequest" && /^\d+$/.test(parts[5] ?? "")) {
     const [org, project, , repo] = parts;
     return { kind: "ado", url: raw, org: org!, project: project!, repo: repo!, id: Number(parts[5]) };
   }
-  throw new GraphError(
-    `PR address "${raw}" is not supported. Use https://github.com/<owner>/<repo>/pull/<n> or https://dev.azure.com/<org>/<project>/_git/<repo>/pullrequest/<id>.`,
-  );
+  throw unsupported;
 }
 
 const SEMVER = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/;
 const NPM_NAME = /^(@[a-z0-9~][a-z0-9-._~]*\/)?[a-z0-9~][a-z0-9-._~]*$/;
-const COMMIT = /^[0-9a-f]{7,64}$/;
+const TAG_TEXT = /^[^\s\u0000-\u001f]{1,100}$/u;
 
-export type ReleaseInput =
-  | { type: "git-tag"; tag: string; remote?: string }
-  | { type: "npm"; package: string; version: string; registry?: string };
+export type ReleaseInput = { type: "git-tag"; tag: string } | { type: "npm"; package: string; version: string };
 
-/**
- * One exact tag name. Revision syntax (`v1~0`, `v1^{}`, `v1:path`, `a..b`, `@{u}`) and wildcards would let a name
- * mean something other than the tag it spells, so they are refused; so is anything git itself would not accept.
- */
-export function parseTagName(tag: string): string {
-  const bad =
-    !tag ||
-    /[\u0000-\u0020\u007f~^:?*[\\]/.test(tag) ||
-    tag.includes("..") ||
-    tag.includes("@{") ||
-    tag.includes("//") ||
-    tag === "@" ||
-    tag.startsWith("-") ||
-    tag.startsWith("/") ||
-    tag.endsWith("/") ||
-    tag.endsWith(".") ||
-    tag.split("/").some((part) => part.startsWith(".") || part.endsWith(".lock"));
-  if (bad) {
-    throw new GraphError(`Git tag "${tag}" is not usable: give one exact tag name, without revision syntax (~ ^ : ..), wildcards, spaces or a leading "-".`);
-  }
-  return tag;
-}
-
-function checkRemote(remote: string): void {
-  if (!remote || remote.startsWith("-") || /\s/.test(remote)) {
-    throw new GraphError(`Git remote "${remote}" is not usable. Give a remote name, URL or local path without spaces that does not start with "-".`);
-  }
-  if (remote.includes("://")) parseUrl(remote, "Git remote");
-}
-
+/** The expected release is only recorded; nothing queries a tag or a registry, the coordinator confirms it with deps_mark. */
 export function parseRelease(input: ReleaseInput): ReleaseSource {
   if (input.type === "git-tag") {
-    const { remote, tag } = input;
-    if (remote !== undefined) checkRemote(remote);
-    return { kind: "git-tag", tag: parseTagName(tag), ...(remote ? { remote } : {}) };
+    if (!TAG_TEXT.test(input.tag)) throw new GraphError("Git tag must be 1-100 characters without spaces.");
+    return { kind: "git-tag", tag: input.tag };
   }
-  // An npm version is only recorded: nothing queries a registry, the coordinator confirms it with deps_mark.
   if (!NPM_NAME.test(input.package)) throw new GraphError(`npm package name "${input.package}" is not valid.`);
   if (!SEMVER.test(input.version)) throw new GraphError(`npm version "${input.version}" must be one exact version such as 1.2.3, not a range.`);
-  if (input.registry !== undefined) {
-    const url = parseUrl(input.registry, "npm registry");
-    if (url.protocol !== "http:" && url.protocol !== "https:") throw new GraphError(`npm registry "${input.registry}" must be an http(s) URL.`);
-  }
-  return { kind: "npm", package: input.package, version: input.version, ...(input.registry ? { registry: input.registry } : {}) };
-}
-
-export function parseClone(path: string): string {
-  if (!isAbsolute(path)) throw new GraphError(`Clone path "${path}" must be an absolute path to a local clone of the upstream repository.`);
-  return path;
-}
-
-export function parseCommit(commit: string): string {
-  const value = commit.trim().toLowerCase();
-  if (!COMMIT.test(value)) throw new GraphError(`Delivery commit "${commit}" must be a hexadecimal commit id (7 to 64 characters).`);
-  return value;
-}
-
-function failureText(error: unknown): string {
-  const failed = error as { message?: string; stderr?: string; stdout?: string };
-  return `${failed.stderr ?? ""}\n${failed.stdout ?? ""}\n${failed.message ?? ""}`;
-}
-
-function exitCode(error: unknown): unknown {
-  return (error as { code?: unknown }).code;
+  return { kind: "npm", package: input.package, version: input.version };
 }
 
 export function redact(message: string, env: NodeJS.ProcessEnv): string {
@@ -218,66 +174,4 @@ export function prObservation(pr: PrSource, deps: SourceDeps): Promise<PrObserva
 
 export function intoDefaultBranch(seen: Extract<PrObservation, { state: "merged" }>): boolean {
   return seen.target === seen.defaultBranch;
-}
-
-export type ReleaseObservation =
-  | { status: "absent" }
-  | { status: "contains"; version: string }
-  | { status: "excludes"; version: string; commit: string }
-  | { status: "unproven"; version: string; reason: string; commit?: string };
-
-export interface ReleaseCheck {
-  release: Extract<ReleaseSource, { kind: "git-tag" }>;
-  clone?: string;
-  /** The delivery commit the version has to contain. */
-  commit?: string;
-}
-
-const gitEnv = (env: NodeJS.ProcessEnv) => childEnv("git", env, { GIT_TERMINAL_PROMPT: "0" });
-
-async function ancestry(clone: string, commit: string, target: string, version: string, { exec, env }: SourceDeps): Promise<ReleaseObservation> {
-  try {
-    await exec("git", ["-C", clone, "merge-base", "--is-ancestor", commit, target], { env: gitEnv(env), timeout: 30_000 });
-    return { status: "contains", version };
-  } catch (error) {
-    if (exitCode(error) === 1) return { status: "excludes", version, commit };
-    return { status: "unproven", version, commit, reason: `the local clone cannot compare the delivery commit ${commit} with ${target} (${redact(failureText(error), env)})` };
-  }
-}
-
-/** The commit the remote's tag points at: the peeled line of an annotated tag first, else the plain line. Exact ref names only. */
-export function remoteTagCommit(listing: string, tag: string): string | undefined {
-  const ref = `refs/tags/${tag}`;
-  const found = new Map<string, string>();
-  for (const line of listing.split("\n")) {
-    const [sha, name] = line.trim().split(/\s+/);
-    if (sha && name && /^[0-9a-f]{40,64}$/.test(sha)) found.set(name, sha);
-  }
-  return found.get(`${ref}^{}`) ?? found.get(ref);
-}
-
-/**
- * Whether the remote tag exists and its commit contains the delivery commit. The remote is asked for the exact
- * tag; a tag that exists only in the clone does not count. The tag's commit is then fetched into the clone and the
- * delivery commit is tested to be its ancestor.
- */
-export async function releaseObservation(check: ReleaseCheck, deps: SourceDeps): Promise<ReleaseObservation> {
-  const { release, clone, commit } = check;
-  const { exec, env } = deps;
-  const tag = parseTagName(release.tag);
-  const remote = release.remote ?? "origin";
-  const ref = `refs/tags/${tag}`;
-  const version = `tag ${tag}`;
-  const listing = await exec("git", [...(clone ? ["-C", clone] : []), "ls-remote", "--tags", remote, ref, `${ref}^{}`], { env: gitEnv(env), timeout: 30_000 });
-  const tagCommit = remoteTagCommit(listing.stdout, tag);
-  if (!tagCommit) return { status: "absent" };
-  if (!clone) return { status: "unproven", version, ...(commit ? { commit } : {}), reason: "no local clone is registered to check that it contains the delivery commit" };
-  if (!commit) return { status: "unproven", version, reason: "no delivery commit is recorded for this ticket" };
-  await exec("git", ["-C", clone, "fetch", "--quiet", "--no-tags", remote, ref], { env: gitEnv(env), timeout: 120_000 });
-  try {
-    await exec("git", ["-C", clone, "cat-file", "-e", `${tagCommit}^{commit}`], { env: gitEnv(env), timeout: 30_000 });
-  } catch (error) {
-    return { status: "unproven", version, commit, reason: `the tag commit ${tagCommit} is not in the local clone after fetching (${redact(failureText(error), env)})` };
-  }
-  return ancestry(clone, commit, tagCommit, version, deps);
 }

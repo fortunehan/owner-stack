@@ -1,14 +1,13 @@
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { addDependency, emptyGraph, observed, registerTicket, type Graph, type Ticket, type TicketInput } from "../server/graph.ts";
+import { addDependency, emptyGraph, observed, registerTicket, type Condition, type Graph, type Ticket, type TicketInput } from "../server/graph.ts";
 import { createPoller } from "../server/poller.ts";
 import type { Exec } from "../server/sources.ts";
 import { createStore, graphFile } from "../server/store.ts";
 
 export const AT = "2026-12-13T00:00:00.000Z";
 export const COMMIT = "aaaa1111aaaa1111aaaa1111aaaa1111aaaa1111";
-export const CLONE = "/work/kit";
 
 export interface Call {
   command: string;
@@ -16,31 +15,14 @@ export interface Call {
   env?: NodeJS.ProcessEnv;
 }
 
-/** A scripted upstream: what gh and git would answer right now. */
+/** A scripted upstream: what gh would answer right now. */
 export interface Upstream {
   pr: { state: "OPEN" | "CLOSED" | "MERGED"; base: string; defaultBranch: string; commit: string | null };
-  /** The commit the remote's tag points at, or null when the remote has no such tag. */
-  tagCommit: string | null;
-  /** Whether the delivery commit is an ancestor of the tag. */
-  contains: boolean;
-  /** Extra raw lines the remote lists besides the exact tag, e.g. refs that merely end with the same text. */
-  decoys: string[];
   calls: Call[];
 }
 
 export function upstream(overrides: Partial<Upstream> = {}): Upstream {
-  return {
-    pr: { state: "OPEN", base: "main", defaultBranch: "main", commit: COMMIT },
-    tagCommit: null,
-    contains: true,
-    decoys: [],
-    calls: [],
-    ...overrides,
-  };
-}
-
-function exit(code: number, stderr = ""): Error {
-  return Object.assign(new Error(`Command failed with exit code ${code}`), { code, stderr });
+  return { pr: { state: "OPEN", base: "main", defaultBranch: "main", commit: COMMIT }, calls: [], ...overrides };
 }
 
 export function scripted(state: Upstream): Exec {
@@ -51,20 +33,6 @@ export function scripted(state: Upstream): Exec {
       return out(JSON.stringify({ state: state.pr.state, baseRefName: state.pr.base, mergeCommit: state.pr.commit ? { oid: state.pr.commit } : null }));
     }
     if (command === "gh" && args[0] === "repo") return out(JSON.stringify({ defaultBranchRef: { name: state.pr.defaultBranch } }));
-    if (command === "git") {
-      const sub = args.find((arg) => ["fetch", "cat-file", "merge-base", "ls-remote"].includes(arg));
-      if (sub === "fetch") return out("");
-      if (sub === "cat-file") return out("");
-      if (sub === "ls-remote") {
-        const ref = args.find((arg) => arg.startsWith("refs/tags/") && !arg.endsWith("^{}"))!;
-        const listed = state.tagCommit ? [`${state.tagCommit}\t${ref}`] : [];
-        return out([...state.decoys, ...listed].join("\n"));
-      }
-      if (sub === "merge-base") {
-        if (!state.contains) throw exit(1);
-        return out("");
-      }
-    }
     throw new Error(`unexpected command ${command} ${args.join(" ")}`);
   };
 }
@@ -78,7 +46,6 @@ export const KIT: TicketInput = {
   repo: "kit",
   pr: { kind: "github", url: "https://github.com/acme/kit/pull/1", repo: "acme/kit", number: 1 },
   release: { kind: "git-tag", tag: "v1.0.0" },
-  clone: CLONE,
 };
 
 /** What is known about a ticket under its current source. */
@@ -86,11 +53,11 @@ export function known(graph: Graph, id = "KIT-1", batch = "b") {
   return observed(graph.batches[batch]!.tickets[id] as Ticket);
 }
 
-/** KIT-1 (release) -> APP-1, in batch "b" with coordinator "captain-agent". */
-export function pair(kit: TicketInput = KIT): Graph {
+/** KIT-1 -> APP-1 (`condition`, merge by default), in batch "b" with coordinator "captain-agent". */
+export function pair(kit: TicketInput = KIT, condition: Condition = "merge"): Graph {
   let graph = registerTicket(emptyGraph(), "b", kit, "captain-agent");
   graph = registerTicket(graph, "b", { id: "APP-1", repo: "app" }, "captain-agent");
-  return addDependency(graph, "b", "APP-1", "KIT-1", "release", AT);
+  return addDependency(graph, "b", "APP-1", "KIT-1", condition, AT);
 }
 
 export interface Harness {
@@ -141,4 +108,9 @@ export async function harness(graph: Graph, state: Upstream = upstream(), env: N
       backoffBaseMs: 60_000,
     });
   return { store, file, upstream: state, delivered, users, logs, time, failDelivery, attempts, duringDelivery, poller: build(store), rebuild: (target = store) => build(target) };
+}
+
+/** Sets the scripted PR to merged into the default branch. */
+export function merged(state: Upstream): void {
+  state.pr = { state: "MERGED", base: "main", defaultBranch: "main", commit: COMMIT };
 }

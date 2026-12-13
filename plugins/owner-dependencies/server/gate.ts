@@ -34,20 +34,22 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Returns the refusal text when a new agent belongs to a ticket whose dependencies are not released.
+ * Returns the refusal text when a new agent belongs to a ticket whose dependencies are not released. A function as
+ * `graphSource` is called again after the metadata was read, so a change made meanwhile is not missed.
  * Only creation is checked: resuming or refreshing an existing agent is never refused, and the workspace is
  * read only when the agent has no ticket label and something is waiting at all. A slow or failed read lets the
  * agent open, because refusing would stop every new agent, and pauses further reads of that workspace for a while.
  */
 export async function refusal(
   request: OpenRequest,
-  graph: Graph,
+  graphSource: Graph | (() => Graph),
   workspaceMetadata: WorkspaceMetadata,
   log: (message: string) => void,
   options: GateOptions = {},
 ): Promise<string | undefined> {
   if (request.reason !== "create") return undefined;
-  if (waitingEntries(graph).length === 0) return undefined;
+  const current = () => (typeof graphSource === "function" ? graphSource() : graphSource);
+  if (waitingEntries(current()).length === 0) return undefined;
 
   let ticket = text(request.labels.ticket);
   let batch = text(request.labels.batch);
@@ -69,6 +71,7 @@ export async function refusal(
     }
   }
   if (!ticket) return undefined;
-  const waiting = gate(graph, ticket, batch);
+  // The graph is read again here: registrations made while the metadata was being read count.
+  const waiting = gate(current(), ticket, batch);
   return waiting.length > 0 ? describeWaiting(ticket, waiting) : undefined;
 }

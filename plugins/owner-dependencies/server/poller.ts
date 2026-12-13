@@ -11,7 +11,7 @@ import {
   watchTargets,
   type Observation,
 } from "./graph.ts";
-import { intoDefaultBranch, prObservation, redact, releaseObservation, type SourceDeps } from "./sources.ts";
+import { intoDefaultBranch, prObservation, redact, type SourceDeps } from "./sources.ts";
 import type { Store } from "./store.ts";
 
 export interface PollerDeps {
@@ -40,57 +40,28 @@ export function createPoller(deps: PollerDeps) {
   const backoffMax = deps.backoffMaxMs ?? 30 * 60_000;
   let running: Promise<RunSummary> | undefined;
 
+  /** Only a merge is checked automatically; releases are confirmed by the coordinator with deps_mark. */
   async function check(): Promise<number> {
     let checked = 0;
     for (const { batch, ticket, state } of watchTargets(store.read())) {
+      if (!ticket.pr || rank(state.level) >= rank("merge")) continue;
       const seen: Observation = { at: now(), fingerprint: fingerprint(ticket) };
-      const errors: string[] = [];
-      let commit = ticket.commit ?? state.deliveryCommit;
-      let delivered = !ticket.pr || state.prState === "merged" || rank(state.level) >= rank("merge");
-
-      if (ticket.pr && rank(state.level) < rank("merge")) {
-        try {
-          const pr = await prObservation(ticket.pr, sources);
-          if (pr.state !== "merged") {
-            seen.prState = pr.state;
-            seen.mergeNote = null;
-          } else if (intoDefaultBranch(pr)) {
-            seen.prState = "merged";
-            seen.mergeNote = null;
-            if (pr.commit) seen.deliveryCommit = pr.commit;
-            commit = ticket.commit ?? pr.commit ?? commit;
-            delivered = true;
-          } else {
-            seen.prState = "merged-elsewhere";
-            seen.mergeNote = `PR merged into ${pr.target}, not the default branch ${pr.defaultBranch}; it does not count as delivered.`;
-          }
-        } catch (error) {
-          errors.push(`PR check failed: ${redact((error as Error).message, sources.env)}`);
+      try {
+        const pr = await prObservation(ticket.pr, sources);
+        if (pr.state !== "merged") {
+          seen.prState = pr.state;
+          seen.mergeNote = null;
+        } else if (intoDefaultBranch(pr)) {
+          seen.prState = "merged";
+          seen.mergeNote = null;
+          if (pr.commit) seen.deliveryCommit = pr.commit;
+        } else {
+          seen.prState = "merged-elsewhere";
+          seen.mergeNote = `PR merged into ${pr.target}, not the default branch ${pr.defaultBranch}; it does not count as delivered.`;
         }
+      } catch (error) {
+        seen.error = `PR check failed: ${redact((error as Error).message, sources.env)}`;
       }
-
-      if (ticket.release?.kind === "git-tag" && rank(state.level) < rank("release") && delivered) {
-        try {
-          const found = await releaseObservation({ release: ticket.release, clone: ticket.clone, commit }, sources);
-          if (found.status === "contains") {
-            seen.released = true;
-            seen.releaseNote = null;
-          } else if (found.status === "excludes") {
-            seen.releaseNote = `${found.version} exists but does not contain the delivery commit ${found.commit}.`;
-            seen.unproven = null;
-          } else if (found.status === "unproven") {
-            seen.releaseNote = null;
-            seen.unproven = `${found.version} appeared, but it cannot be shown to contain the delivery commit${found.commit ? ` ${found.commit}` : ""} (${found.reason}).`;
-          } else {
-            seen.releaseNote = null;
-            seen.unproven = null;
-          }
-        } catch (error) {
-          errors.push(`Release check failed: ${redact((error as Error).message, sources.env)}`);
-        }
-      }
-
-      if (errors.length > 0) seen.error = errors.join(" | ");
       checked += 1;
       try {
         await store.update((graph) => observe(graph, batch, ticket.id, seen));
@@ -134,11 +105,11 @@ export function createPoller(deps: PollerDeps) {
           continue;
         }
       }
-      await store.update((graph) => markNotified(graph, note.batch, note.edges, now(), note.confirmations));
+      await store.update((graph) => markNotified(graph, note.batch, note.edges, now(), note.coordinator));
       sent += 1;
-      const key = [...note.edges.map((edge) => `${edge.ticket}<-${edge.on}:${edge.condition}`), ...note.confirmations.map((item) => `${item.ticket}?${item.fingerprint}`)].join(",");
+      const key = note.edges.map((edge) => `${edge.ticket}<-${edge.on}:${edge.condition}`).join(",");
       try {
-        await notifyUser(note.edges.length > 0 ? `Dependencies released: ${note.batch}` : `Release needs confirmation: ${note.batch}`, message, `${note.batch}:${key}`);
+        await notifyUser(`Dependencies released: ${note.batch}`, message, `${note.batch}:${key}`);
       } catch (error) {
         log(`user notification failed: ${(error as Error).message}`);
       }

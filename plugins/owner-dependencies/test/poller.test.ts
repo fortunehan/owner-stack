@@ -2,30 +2,27 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { test } from "node:test";
-import { observed, registerTicket } from "../server/graph.ts";
+import { getTicket, registerTicket, sourceToken } from "../server/graph.ts";
 import { createOperations } from "../server/operations.ts";
 import { createPoller } from "../server/poller.ts";
 import type { Exec } from "../server/sources.ts";
 import { createStore, graphFile } from "../server/store.ts";
-import { AT, CLONE, COMMIT, directory, harness, pair, scripted } from "./support.ts";
+import { AT, directory, harness, known, merged, pair, scripted } from "./support.ts";
 
-const TAG_ONLY = { id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v1.0.0" }, clone: CLONE, commit: COMMIT } as const;
-const TAG = "bbbb2222bbbb2222bbbb2222bbbb2222bbbb2222";
-
-test("nothing is sent while the upstream is unreleased", async () => {
-  const h = await harness(pair(TAG_ONLY));
+test("nothing is sent while the PR is open", async () => {
+  const h = await harness(pair());
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
   assert.equal(h.delivered.length, 0);
 });
 
-test("a release is delivered to the coordinator exactly once across rounds", async () => {
-  const h = await harness(pair(TAG_ONLY));
+test("a merge is delivered to the coordinator exactly once across rounds", async () => {
+  const h = await harness(pair());
   await h.poller.runOnce();
-  h.upstream.tagCommit = TAG;
+  merged(h.upstream);
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 1 });
   assert.equal(h.delivered.length, 1);
   assert.equal(h.delivered[0]!.agent, "captain-agent");
-  assert.match(h.delivered[0]!.message, /KIT-1 reached release via tag v1\.0\.0: APP-1's "release" dependency is released\./);
+  assert.match(h.delivered[0]!.message, /KIT-1 reached merge: APP-1's "merge" dependency is released\./);
   assert.match(h.delivered[0]!.message, /Now startable: APP-1\. Nothing was started automatically\./);
   assert.equal(h.users.length, 1);
   for (let round = 0; round < 3; round += 1) await h.poller.runOnce();
@@ -33,8 +30,8 @@ test("a release is delivered to the coordinator exactly once across rounds", asy
 });
 
 test("the notified state survives a restart of the store", async () => {
-  const h = await harness(pair(TAG_ONLY));
-  h.upstream.tagCommit = TAG;
+  const h = await harness(pair());
+  merged(h.upstream);
   await h.poller.runOnce();
   const reopened = createStore(h.file);
   const again = createPoller({
@@ -49,8 +46,8 @@ test("the notified state survives a restart of the store", async () => {
 });
 
 test("a failed delivery is retried after the backoff and counted once when it works", async () => {
-  const h = await harness(pair(TAG_ONLY));
-  h.upstream.tagCommit = TAG;
+  const h = await harness(pair());
+  merged(h.upstream);
   h.failDelivery.value = true;
   assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
   assert.match(h.logs.join("\n"), /could not deliver to captain-agent.*agent not reachable/);
@@ -63,7 +60,7 @@ test("a failed delivery is retried after the backoff and counted once when it wo
 });
 
 test("concurrent rounds share one run", async () => {
-  const h = await harness(pair(TAG_ONLY));
+  const h = await harness(pair());
   const [first, second] = [h.poller.runOnce(), h.poller.runOnce()];
   assert.equal(first, second);
   await first;
@@ -72,7 +69,7 @@ test("concurrent rounds share one run", async () => {
 test("a failing source records a redacted error and keeps the level", async () => {
   const home = directory();
   const store = createStore(graphFile(home));
-  await store.update(() => pair(TAG_ONLY));
+  await store.update(() => pair());
   const poller = createPoller({
     store,
     sources: { exec: (async () => { throw new Error("remote said token hunter2 is bad"); }) as Exec, env: { AZURE_DEVOPS_PAT: "hunter2" } },
@@ -82,21 +79,39 @@ test("a failing source records a redacted error and keeps the level", async () =
     log: () => {},
   });
   await poller.runOnce();
-  const ticket = store.read().batches.b!.tickets["KIT-1"]!;
-  assert.equal(observed(ticket).level, "none");
-  assert.match(observed(ticket).error ?? "", /Release check failed: remote said token \*\*\* is bad/);
+  const state = known(store.read());
+  assert.equal(state.level, "none");
+  assert.match(state.error ?? "", /PR check failed: remote said token \*\*\* is bad/);
 });
 
-test("a ticket with a PR is not checked for release before its PR merged", async () => {
-  const h = await harness(pair());
-  await h.poller.runOnce();
-  assert.deepEqual(h.upstream.calls.map((call) => call.command), ["gh"]);
+test("only a PR is ever queried: a ticket without one, or whose PR merged already, runs no command", async () => {
+  const noPr = await harness(pair({ id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v1.0.0" } }, "release"));
+  assert.deepEqual(await noPr.poller.runOnce(), { checked: 0, notified: 0 });
+  assert.deepEqual(noPr.upstream.calls, []);
+  const done = await harness(pair());
+  merged(done.upstream);
+  await done.poller.runOnce();
+  const calls = done.upstream.calls.length;
+  await done.poller.runOnce();
+  assert.equal(done.upstream.calls.length, calls, "a merged PR is not asked about again");
+});
+
+test("a release is never detected: a merged PR with a release source leaves the release dependency waiting", async () => {
+  const h = await harness(pair(undefined, "release"));
+  merged(h.upstream);
+  assert.deepEqual(await h.poller.runOnce(), { checked: 1, notified: 0 });
+  assert.equal(known(h.store.read()).level, "merge");
+  assert.equal(h.delivered.length, 0);
+  assert.deepEqual(h.upstream.calls.map((call) => call.command), ["gh", "gh"], "only gh pr view and gh repo view ran");
+  assert.deepEqual(await h.poller.runOnce(), { checked: 0, notified: 0 }, "a merged PR is not asked about again while the release is still unconfirmed");
+  assert.equal(h.upstream.calls.length, 2);
 });
 
 test("manual marks through the operations mirror what the poller sees", async () => {
-  const h = await harness(pair(TAG_ONLY));
+  const h = await harness(pair(undefined, "release"));
   const operations = createOperations(h.store, () => h.poller.runOnce(), () => AT);
-  const result = await operations.mark({ batch: "b", ticket: "KIT-1", level: "release" });
+  const source = sourceToken(getTicket(h.store.read(), "b", "KIT-1")!);
+  const result = await operations.mark({ batch: "b", ticket: "KIT-1", level: "release", source });
   assert.match(result.text, /Tickets waiting on it with no other blocker: APP-1/);
   assert.deepEqual(await h.poller.runOnce(), { checked: 0, notified: 0 });
   assert.equal(h.delivered.length, 0);
@@ -131,6 +146,5 @@ test("operations register the caller as coordinator and refuse bad input with th
   await assert.rejects(operations.register({ batch: "b", ticket: "X 1", repo: "r" }, "a"), /without spaces/);
   await assert.rejects(operations.register({ batch: "b", ticket: "X-1", repo: "r", pr: "https://example.com/pr/1" }, "a"), /not supported/);
   const status = operations.status({});
-  assert.match(status.text, /b\/APP-1 \[app\] level=none; waiting for KIT-1 \(merge, now none\)/);
+  assert.match(status.text, /b\/APP-1 \[app\] level=none; source=[0-9a-f]{12}; waiting for KIT-1 \(merge, now none\)/);
 });
-

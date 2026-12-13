@@ -59,7 +59,7 @@ export default function contribute(server: PluginServerContext) {
 
   server.addHook("agent.open.before", async ({ request }, context) => {
     paseo = context.paseo;
-    const refused = await refusal(request, store.read(), workspaceMetadata(context.paseo), log, { state: gateState });
+    const refused = await refusal(request, () => store.read(), workspaceMetadata(context.paseo), log, { state: gateState });
     if (refused) {
       log(`refused agent ${request.agentId}: ${refused}`);
       throw new Error(refused);

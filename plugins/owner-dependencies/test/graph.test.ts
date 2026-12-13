@@ -103,7 +103,7 @@ test("automatic observations only raise the level", () => {
   assert.equal(observed(graph.batches.b!.tickets["KIT-1"]!).level, "merge");
   graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { prState: "open" }));
   assert.equal(observed(graph.batches.b!.tickets["KIT-1"]!).level, "merge");
-  graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { released: true }));
+  graph = setLevel(graph, "b", "KIT-1", "release", AT);
   assert.equal(observed(graph.batches.b!.tickets["KIT-1"]!).level, "release");
   graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { prState: "merged", error: "boom" }));
   assert.equal(observed(graph.batches.b!.tickets["KIT-1"]!).level, "release");
@@ -112,18 +112,18 @@ test("automatic observations only raise the level", () => {
   assert.equal(observed(graph.batches.b!.tickets["KIT-1"]!).error, undefined);
 });
 
-test("a release is reported once: pending until marked, never again after", () => {
-  let graph = triple();
+test("a merge is reported once: pending until marked, never again after", () => {
+  let graph = addDependency(triple(), "b", "APP-1", "KIT-1", "merge", AT);
   assert.deepEqual(pendingNotifications(graph), []);
-  graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { released: true }));
+  graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { prState: "merged" }));
   let pending = pendingNotifications(graph);
   assert.equal(pending.length, 1);
   assert.deepEqual(pending[0]!.edges.map((edge) => edge.on), ["KIT-1"]);
   assert.deepEqual(pending[0]!.startable, [], "APP-1 still waits for API-1");
-  graph = markNotified(graph, "b", pending[0]!.edges, AT);
+  graph = markNotified(graph, "b", pending[0]!.edges, AT, "captain");
   assert.deepEqual(pendingNotifications(graph), []);
 
-  graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { released: true }));
+  graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { prState: "merged" }));
   assert.deepEqual(pendingNotifications(graph), [], "observing the same state again is not a new change");
 
   graph = observe(graph, "b", "API-1", seen(graph, "API-1", { prState: "merged" }));
@@ -174,11 +174,11 @@ test("badge summaries and status rows say who waits for whom", () => {
 });
 
 test("re-registering keeps the level but forgets observations when the source changes", () => {
-  let graph = registerTicket(emptyGraph(), "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", remote: "r", tag: "v1" } }, "c");
+  let graph = registerTicket(emptyGraph(), "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v1" } }, "c");
   graph = observe(graph, "b", "KIT-1", seen(graph, "KIT-1", { prState: "open" }));
-  const same = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", remote: "r", tag: "v1" } }, "other");
+  const same = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v1" } }, "other");
   assert.equal(observed(same.batches.b!.tickets["KIT-1"]!).prState, "open");
   assert.equal(same.batches.b!.coordinator, "c", "the first coordinator stays");
-  const moved = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", remote: "r", tag: "v2" } }, "c");
+  const moved = registerTicket(graph, "b", { id: "KIT-1", repo: "kit", release: { kind: "git-tag", tag: "v2" } }, "c");
   assert.equal(observed(moved.batches.b!.tickets["KIT-1"]!).prState, undefined);
 });

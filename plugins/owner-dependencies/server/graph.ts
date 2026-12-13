@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { selectWaiting, type WaitingEntry } from "../shared/waiting.ts";
 
 export const LEVELS = ["none", "interface", "merge", "release"] as const;
@@ -10,10 +11,8 @@ export type PrSource =
   | { kind: "github"; url: string; repo: string; number: number }
   | { kind: "ado"; url: string; org: string; project: string; repo: string; id: number };
 
-/** A git tag is checked automatically; an npm version is only text that the coordinator confirms with `deps_mark`. */
-export type ReleaseSource =
-  | { kind: "git-tag"; tag: string; remote?: string }
-  | { kind: "npm"; package: string; version: string; registry?: string };
+/** What the release is expected to be. It is only recorded: the coordinator confirms a release with `deps_mark`. */
+export type ReleaseSource = { kind: "git-tag"; tag: string } | { kind: "npm"; package: string; version: string };
 
 /** `merged` means merged into the repository's default branch; `merged-elsewhere` is any other branch. */
 export type PrState = "open" | "merged" | "merged-elsewhere" | "closed";
@@ -30,11 +29,6 @@ export interface Observed {
   mergeNote?: string;
   /** Merge commit of the PR on the default branch. */
   deliveryCommit?: string;
-  releaseNote?: string;
-  /** A version appeared that cannot be shown to contain the delivery commit. */
-  unproven?: string;
-  /** When the coordinator was asked to confirm `unproven`; once per fingerprint, even if the version vanishes and returns. */
-  prompted?: string;
   /** `<ticket> <condition>` of the edges on this ticket whose release was reported. */
   reported: string[];
   checkedAt?: string;
@@ -47,10 +41,6 @@ export interface Ticket {
   title?: string;
   pr?: PrSource;
   release?: ReleaseSource;
-  /** Local clone of the upstream repository, used to prove that a tag contains the delivery commit. */
-  clone?: string;
-  /** Delivery commit declared at registration; wins over the one recorded from the merged PR. */
-  commit?: string;
   state?: Observed;
 }
 
@@ -131,18 +121,26 @@ export interface TicketInput {
   title?: string;
   pr?: PrSource;
   release?: ReleaseSource;
-  clone?: string;
-  commit?: string;
+}
+
+/** Looks a batch up as an own property only. */
+export function getBatch(graph: Graph, name: string): Batch | undefined {
+  return own(graph.batches, name);
+}
+
+/** Looks a ticket up as an own property only. */
+export function getTicket(graph: Graph, batch: string, id: string): Ticket | undefined {
+  const found = getBatch(graph, batch);
+  return found ? own(found.tickets, id) : undefined;
 }
 
 // Source fingerprint: the one invariant behind every state that depends on where a ticket is delivered from.
 
-type Sourced = Pick<Ticket, "repo" | "pr" | "release" | "clone" | "commit">;
+type Sourced = Pick<Ticket, "repo" | "pr" | "release">;
 
 /**
- * Identifies what a ticket is delivered from: the repository and PR, or the repository, remote and exact tag, or
- * (for sources that are confirmed by hand) the version text. A level, a check result, a confirmation prompt and a
- * reported edge are all recorded under it and mean nothing under another one.
+ * Identifies what a ticket is delivered from: the repository, the PR and the expected release. A level, a check
+ * result and a reported edge are all recorded under it and mean nothing under another one.
  */
 export function fingerprint(ticket: Sourced): string {
   const pr = ticket.pr
@@ -150,12 +148,13 @@ export function fingerprint(ticket: Sourced): string {
       ? ["github", ticket.pr.repo, ticket.pr.number]
       : ["ado", ticket.pr.org, ticket.pr.project, ticket.pr.repo, ticket.pr.id]
     : null;
-  const release = ticket.release
-    ? ticket.release.kind === "git-tag"
-      ? ["git-tag", ticket.release.remote ?? "origin", ticket.release.tag]
-      : ["manual", `${ticket.release.package}@${ticket.release.version}`, ticket.release.registry ?? ""]
-    : null;
-  return JSON.stringify([ticket.repo, pr, release, ticket.clone ?? null, ticket.commit ?? null]);
+  const release = ticket.release ? (ticket.release.kind === "git-tag" ? ["git-tag", ticket.release.tag] : ["npm", ticket.release.package, ticket.release.version]) : null;
+  return JSON.stringify([ticket.repo, pr, release]);
+}
+
+/** A short stable name of the ticket's current source, shown by `deps_status` and required by `deps_mark`; tickets with identical sources get different tokens. */
+export function sourceToken(ticket: Sourced & Pick<Ticket, "id">): string {
+  return createHash("sha256").update(`${ticket.id}\n${fingerprint(ticket)}`).digest("hex").slice(0, 12);
 }
 
 function blank(forFingerprint: string): Observed {
@@ -238,8 +237,6 @@ export function registerTicket(graph: Graph, batchName: string, input: TicketInp
     ...(input.title ? { title: input.title } : {}),
     ...(input.pr ? { pr: input.pr } : {}),
     ...(input.release ? { release: input.release } : {}),
-    ...(input.clone ? { clone: input.clone } : {}),
-    ...(input.commit ? { commit: input.commit } : {}),
   };
   // Only a record made for this very source survives; anything else, a manual confirmation included, is void.
   if (existing?.state && existing.state.fingerprint === fingerprint(ticket)) ticket.state = existing.state;
@@ -337,8 +334,8 @@ export interface Waiting {
 }
 
 function confirmationNote(upstream: Ticket | undefined, condition: Condition): string | undefined {
-  if (condition !== "release" || upstream?.release?.kind !== "npm") return undefined;
-  return `npm ${upstream.release.package}@${upstream.release.version} is not checked automatically; the coordinator confirms it with deps_mark`;
+  if (condition !== "release" || !upstream?.release) return undefined;
+  return `release of ${describeRelease(upstream.release)} needs the coordinator's confirmation with deps_mark`;
 }
 
 export function waitingFor(graph: Graph, batchName: string, ticket: string): Waiting[] {
@@ -374,10 +371,15 @@ export function describeWaiting(ticket: string, waiting: Waiting[]): string {
 }
 
 /** The coordinator's own decision about the ticket's current source; a later change of source voids it. */
-export function setLevel(graph: Graph, batchName: string, id: string, level: Level, _at?: string): Graph {
+export function setLevel(graph: Graph, batchName: string, id: string, level: Level, _at?: string, expectedSource?: string): Graph {
   const next = clone(graph);
   const batch = requireBatch(next, batchName);
   const ticket = requireTicket(batch, batchName, id);
+  if (expectedSource !== undefined && expectedSource !== sourceToken(ticket)) {
+    throw new GraphError(
+      `Cannot mark ${id}: its source changed since you read it (you confirmed source ${expectedSource}, it is now ${sourceToken(ticket)}). Read deps_status again and confirm the current source.`,
+    );
+  }
   const was = satisfiedNow(batch, id);
   bind(ticket)!.level = level;
   syncEdges(batch, ticket, was, true);
@@ -389,14 +391,9 @@ export interface Observation {
   /** The fingerprint the check ran against; a result for another source is dropped. */
   fingerprint: string;
   prState?: PrState;
-  /** The version exists and contains the delivery commit. */
-  released?: boolean;
   error?: string;
   deliveryCommit?: string;
   mergeNote?: string | null;
-  releaseNote?: string | null;
-  /** A version exists that cannot be shown to contain the delivery commit; null clears it. */
-  unproven?: string | null;
 }
 
 /** Automatic checks only raise the level; a failed check changes nothing but the error text. */
@@ -413,18 +410,10 @@ export function observe(graph: Graph, batchName: string, id: string, seen: Obser
   if (seen.deliveryCommit) state.deliveryCommit = seen.deliveryCommit;
   if (seen.mergeNote === null) delete state.mergeNote;
   else if (seen.mergeNote) state.mergeNote = seen.mergeNote;
-  if (seen.releaseNote === null) delete state.releaseNote;
-  else if (seen.releaseNote) state.releaseNote = seen.releaseNote;
-  if (seen.unproven === null) delete state.unproven;
-  else if (seen.unproven) state.unproven = seen.unproven;
   const raise = (level: Level) => {
     if (rank(level) > rank(state.level)) state.level = level;
   };
   if (seen.prState === "merged") raise("merge");
-  if (seen.released) {
-    raise("release");
-    delete state.unproven;
-  }
   return next;
 }
 
@@ -433,57 +422,43 @@ export interface ReleasedEdge extends Dependency {
   fingerprint: string;
 }
 
-export interface Confirmation {
-  ticket: string;
-  fingerprint: string;
-  text: string;
-}
-
 export interface Notification {
   batch: string;
   coordinator?: string;
   edges: ReleasedEdge[];
   startable: string[];
-  confirmations: Confirmation[];
 }
 
-/** Dependencies that became satisfied and versions that need a human check, not reported yet, per batch. */
+/** Dependencies that became satisfied, not reported yet, per batch. */
 export function pendingNotifications(graph: Graph): Notification[] {
   const result: Notification[] = [];
   for (const [name, batch] of Object.entries(graph.batches)) {
     const edges = batch.deps
       .filter((dep) => isSatisfied(batch, dep) && !isReported(batch, dep))
       .map((dep) => ({ ...dep, fingerprint: fingerprint(own(batch.tickets, dep.on)!) }));
-    const confirmations = Object.values(batch.tickets).flatMap((ticket) => {
-      const state = observed(ticket);
-      return state.unproven && !state.prompted && batch.deps.some((dep) => dep.on === ticket.id && !isSatisfied(batch, dep))
-        ? [{ ticket: ticket.id, fingerprint: state.fingerprint, text: state.unproven }]
-        : [];
-    });
-    if (edges.length === 0 && confirmations.length === 0) continue;
+    if (edges.length === 0) continue;
     const startable = [...new Set(edges.map((edge) => edge.ticket))].filter(
       (ticket) => !batch.deps.some((dep) => dep.ticket === ticket && !isSatisfied(batch, dep)),
     );
-    result.push({ batch: name, coordinator: batch.coordinator, edges, startable, confirmations });
+    result.push({ batch: name, coordinator: batch.coordinator, edges, startable });
   }
   return result;
 }
 
-/** Records a delivery receipt; whatever was issued for a source that is no longer the ticket's is ignored. */
-export function markNotified(graph: Graph, batchName: string, edges: ReleasedEdge[], at: string, confirmations: Confirmation[] = []): Graph {
+/**
+ * Records a delivery receipt. It counts only for the source each edge was issued for and only while `recipient`
+ * (the agent the message went to, or undefined when there was none) is still the batch's coordinator.
+ */
+export function markNotified(graph: Graph, batchName: string, edges: ReleasedEdge[], _at: string, recipient: string | undefined): Graph {
   const next = clone(graph);
   const batch = requireBatch(next, batchName);
+  if (batch.coordinator !== recipient) return graph;
   for (const edge of edges) {
     const upstream = own(batch.tickets, edge.on);
     const dep = batch.deps.find((item) => item.ticket === edge.ticket && item.on === edge.on && item.condition === edge.condition);
     if (!upstream || !dep || !isSatisfied(batch, dep)) continue;
     const state = bind(upstream, edge.fingerprint);
     if (state && !state.reported.includes(edgeKey(dep))) state.reported.push(edgeKey(dep));
-  }
-  for (const item of confirmations) {
-    const ticket = own(batch.tickets, item.ticket);
-    const state = ticket && bind(ticket, item.fingerprint);
-    if (state?.unproven) state.prompted = at;
   }
   return next;
 }
@@ -493,21 +468,14 @@ export function formatNotification(note: Notification, graph: Graph): string {
   const lines = note.edges.map((edge) => {
     const upstream = batch ? own(batch.tickets, edge.on) : undefined;
     const level = upstream ? levelOf(upstream) : edge.condition;
-    const via = level === "release" && upstream?.release ? ` via ${describeRelease(upstream.release)}` : "";
-    return `- ${edge.on} reached ${level}${via}: ${edge.ticket}'s "${edge.condition}" dependency is released.`;
+    return `- ${edge.on} reached ${level}: ${edge.ticket}'s "${edge.condition}" dependency is released.`;
   });
-  const confirm = note.confirmations.map(
-    (item) => `- ${item.ticket}: ${item.text} If it does, confirm with deps_mark (ticket ${item.ticket}, level release).`,
-  );
-  const tail =
-    note.edges.length === 0
-      ? "Nothing was released automatically."
-      : `${note.startable.length > 0 ? `Now startable: ${note.startable.join(", ")}.` : "No ticket has all of its dependencies released yet."} Nothing was started automatically.`;
-  return `[owner-dependencies] Batch "${note.batch}":\n${[...lines, ...confirm].join("\n")}\n${tail}`;
+  const tail = `${note.startable.length > 0 ? `Now startable: ${note.startable.join(", ")}.` : "No ticket has all of its dependencies released yet."} Nothing was started automatically.`;
+  return `[owner-dependencies] Batch "${note.batch}":\n${lines.join("\n")}\n${tail}`;
 }
 
 function describeRelease(release: ReleaseSource): string {
-  return release.kind === "git-tag" ? `tag ${release.tag}` : `${release.package}@${release.version}`;
+  return release.kind === "git-tag" ? `tag ${release.tag}` : `npm ${release.package}@${release.version}`;
 }
 
 export interface TicketStatus {
@@ -516,6 +484,8 @@ export interface TicketStatus {
   repo: string;
   title?: string;
   level: Level;
+  /** Pass this to deps_mark: it names the source the ticket is registered with right now. */
+  source: string;
   prState?: PrState;
   notes: string[];
   checkedAt?: string;
@@ -543,13 +513,9 @@ export function status(graph: Graph, batchName?: string, ticket?: string): Ticke
         repo: item.repo,
         ...(item.title ? { title: item.title } : {}),
         level: state.level,
+        source: sourceToken(item),
         ...(state.prState ? { prState: state.prState } : {}),
-        notes: [
-          state.mergeNote,
-          state.releaseNote,
-          state.unproven ? `needs confirmation: ${state.unproven}` : undefined,
-          state.level === "release" ? undefined : confirmationNote(item, "release"),
-        ].filter((note): note is string => Boolean(note)),
+        notes: [state.mergeNote, state.level === "release" ? undefined : confirmationNote(item, "release")].filter((note): note is string => Boolean(note)),
         ...(state.checkedAt ? { checkedAt: state.checkedAt } : {}),
         ...(state.error ? { error: state.error } : {}),
         waitingFor: waitingFor(graph, name, item.id),
@@ -622,7 +588,7 @@ export function clearDeliveryFailure(graph: Graph, coordinator?: string): Graph 
 
 // Loading a stored graph
 
-const LEGACY_TICKET_FIELDS = ["level", "levelSource", "prState", "mergeNote", "deliveryCommit", "releaseNote", "unproven", "checkedAt", "error"] as const;
+const LEGACY_TICKET_FIELDS = ["level", "levelSource", "prState", "mergeNote", "deliveryCommit", "releaseNote", "unproven", "checkedAt", "error", "clone", "commit"] as const;
 
 function validState(value: unknown): value is Observed {
   const state = value as Partial<Observed> | null;

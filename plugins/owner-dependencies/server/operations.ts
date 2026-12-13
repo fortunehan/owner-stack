@@ -2,11 +2,15 @@ import {
   GraphError,
   addDependency,
   describeWaiting,
+  fingerprint,
+  getBatch,
+  getTicket,
   registerTicket,
   removeDependency,
   removeTicket,
   setCoordinator,
   setLevel,
+  sourceToken,
   status,
   waitingFor,
   type Condition,
@@ -14,7 +18,7 @@ import {
   type TicketStatus,
 } from "./graph.ts";
 import type { RunSummary } from "./poller.ts";
-import { parseClone, parseCommit, parsePrUrl, parseRelease, type ReleaseInput } from "./sources.ts";
+import { parsePrUrl, parseRelease, type ReleaseInput } from "./sources.ts";
 import type { Store } from "./store.ts";
 
 export interface Result {
@@ -36,10 +40,10 @@ function line(row: TicketStatus): string {
     row.prState ? `PR ${row.prState}` : "",
     ...row.notes,
     row.waitedOnBy.length > 0 ? `needed by ${row.waitedOnBy.join(", ")}` : "",
-    row.pendingNotification ? "release message pending" : "",
+    row.pendingNotification ? "merge message pending" : "",
     row.error ? `last check failed: ${row.error}` : "",
   ].filter(Boolean);
-  return `${row.batch}/${row.ticket} [${row.repo}] level=${row.level}; ${waiting}${extra.length > 0 ? `; ${extra.join("; ")}` : ""}`;
+  return `${row.batch}/${row.ticket} [${row.repo}] level=${row.level}; source=${row.source}; ${waiting}${extra.length > 0 ? `; ${extra.join("; ")}` : ""}`;
 }
 
 export interface RegisterInput {
@@ -49,8 +53,6 @@ export interface RegisterInput {
   title?: string;
   pr?: string;
   release?: ReleaseInput;
-  clone?: string;
-  commit?: string;
   coordinator?: string;
 }
 
@@ -63,22 +65,19 @@ export function createOperations(store: Store, poll: () => Promise<RunSummary>, 
       if (!repo) throw new GraphError("Ticket needs the repository it is delivered in.");
       const pr = input.pr ? parsePrUrl(input.pr.trim()) : undefined;
       const release = input.release ? parseRelease(input.release) : undefined;
-      const clone = input.clone?.trim() ? parseClone(input.clone.trim()) : undefined;
-      const commit = input.commit?.trim() ? parseCommit(input.commit) : undefined;
-      if (release?.kind === "git-tag" && !clone && !release.remote) {
-        throw new GraphError("A git tag source needs a local clone of the upstream repository (clone) or a remote to ask.");
-      }
-      const before = store.read().batches[batch]?.tickets[id]?.state;
+      const before = getTicket(store.read(), batch, id);
       await store.update((graph) => {
-        const next = registerTicket(graph, batch, { id, repo, title: input.title?.trim() || undefined, pr, release, clone, commit }, caller);
+        const next = registerTicket(graph, batch, { id, repo, title: input.title?.trim() || undefined, pr, release }, caller);
         return input.coordinator ? setCoordinator(next, batch, input.coordinator === "self" ? caller : input.coordinator) : next;
       });
-      const after = store.read().batches[batch]?.tickets[id];
-      const coordinator = store.read().batches[batch]?.coordinator;
-      const sources = [pr ? `PR ${pr.url}` : "", release ? `release ${JSON.stringify(release)}` : ""].filter(Boolean).join(", ") || "no automatic source (use deps_mark)";
-      const voided = before !== undefined && after?.state === undefined ? " The source changed: the level, check results and notifications recorded for the old source are void and it is checked again." : "";
-      const manual = release?.kind === "npm" ? " An npm version is not checked automatically: confirm it with deps_mark when it is published." : "";
-      return { text: `Registered ${batch}/${id} in ${repo}; ${sources}. Messages for batch "${batch}" go to agent ${coordinator}.${voided}${manual}` };
+      const after = getTicket(store.read(), batch, id)!;
+      const coordinator = getBatch(store.read(), batch)?.coordinator;
+      const sources = [pr ? "a PR" : "", release ? "an expected release" : ""].filter(Boolean).join(" and ") || "no source";
+      const changed = before !== undefined && fingerprint(before) !== fingerprint(after) ? " The source changed: everything recorded for the old source is void and it is checked again." : "";
+      const manual = release ? " The release is not checked automatically: confirm it with deps_mark when it is out." : "";
+      return {
+        text: `Registered ${batch}/${id} in ${repo} with ${sources}; source=${sourceToken(after)}. Messages for batch "${batch}" go to agent ${coordinator}.${changed}${manual}`,
+      };
     },
 
     async addDependency(input: { batch: string; ticket: string; on: string; condition: Condition }): Promise<Result> {
@@ -104,11 +103,12 @@ export function createOperations(store: Store, poll: () => Promise<RunSummary>, 
       return { text: `Removed ticket ${batch}/${ticket}.` };
     },
 
-    async mark(input: { batch: string; ticket: string; level: Level }): Promise<Result> {
+    /** `source` is the `source=` value read from deps_status or deps_register; a ticket whose source changed since is not marked. */
+    async mark(input: { batch: string; ticket: string; level: Level; source: string }): Promise<Result> {
       const batch = name("Batch", input.batch);
       const ticket = name("Ticket", input.ticket);
-      const graph = await store.update((current) => setLevel(current, batch, ticket, input.level, now()));
-      const downstream = new Set((graph.batches[batch]?.deps ?? []).filter((dep) => dep.on === ticket).map((dep) => dep.ticket));
+      const graph = await store.update((current) => setLevel(current, batch, ticket, input.level, now(), input.source.trim()));
+      const downstream = new Set((getBatch(graph, batch)?.deps ?? []).filter((dep) => dep.on === ticket).map((dep) => dep.ticket));
       const released = [...downstream].filter((id) => waitingFor(graph, batch, id).length === 0);
       return {
         text: `${batch}/${ticket} is now at level ${input.level}. Tickets waiting on it with no other blocker: ${released.join(", ") || "none"}. No message is sent for manual marks; nothing was started.`,
@@ -122,7 +122,7 @@ export function createOperations(store: Store, poll: () => Promise<RunSummary>, 
 
     async checkNow(): Promise<Result> {
       const summary = await poll();
-      return { text: `Checked ${summary.checked} upstream ticket(s); sent ${summary.notified} release message(s).`, structuredContent: summary };
+      return { text: `Checked ${summary.checked} upstream ticket(s); sent ${summary.notified} merge message(s).`, structuredContent: summary };
     },
   };
 }
