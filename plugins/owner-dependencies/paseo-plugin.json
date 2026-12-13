@@ -1,0 +1,5 @@
+{
+  "id": "owner-dependencies",
+  "name": "Owner Stack: Dependencies",
+  "requirements": { "paseo": ">=0.21.1" }
+}
