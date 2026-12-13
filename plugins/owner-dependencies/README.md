@@ -1,7 +1,7 @@
 # 跨仓库依赖
 
 适用于 Paseo 0.21.1 及兼容版本的 daemon。
-给 `owner-mode` 的协调者（Captain）按 [cross-repo.md](../../skills/owner-mode/references/cross-repo.md) 推进跨仓库批次时用：记住每张票在哪个仓库、等哪些票、等到什么程度，依赖未放行时拒绝为它派 agent，上游 PR 合入后给协调者发一条消息，侧栏的 workspace 行显示“等待 …”徽标。
+给 `owner-mode` 的协调者（Leader）按 [cross-repo.md](../../skills/owner-mode/references/cross-repo.md) 推进跨仓库批次时用：记住每张票在哪个仓库、等哪些票、等到什么程度，依赖未放行时拒绝为它派 agent，上游 PR 合入后给协调者发一条消息，侧栏的 workspace 行显示“等待 …”徽标。
 **首版只自动判断“合入”；“发版”一律由协调者核实后用 `deps_mark` 确认，插件不查 git 标签、npm 或任何版本来源。自动判定发版是后续票。**
 插件不自动开工，也不改 agent 的系统提示。
 
