@@ -22,7 +22,9 @@ rex-pack result "$job" --keep
 任务书仍限定本票可做的事；不得为了通行自动加 `--trust`、`--trust-hooks` 或放宽权限。
 
 记下 job ID、`worker_session`、`worker_parent`、`block_id`、`workdir`、`job_dir` 和轮次；显式定位的 job 不能指望 `recover` 代领。
-`blocked`、`error`、提问、超时和缺报告都需查原 job；按配套技能处理权限或提问，等待中断仍用原 ID。
-仅用原生 `result.md` 作回报，核实本轮已结束且报告对应本轮，在 `send` 前保存快照，不能拿上一轮文件结单。
+`blocked`、`error`、超时和缺报告都需查原 job，等待中断仍用原 ID。
+执行者用自带的提问工具提问时，`wait` 返回 `blocked` 并列出问题；答案在任务书和本批授权内就用 `rex-pack answer "$job" "$request" --seq "$seq" "$text"` 答复，超出的转负责人。
+权限审批和保密答案只能由人在窗格里确认；Pi 的提问也在窗格里答。
+回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次。
 返工用 `rex-pack send "$job" "$brief"`；需恢复时先核对原状态再决定是否 `resume`。
 按授权 `cleanup <job>` 只处理指定任务；`wt cleanup` 可能连分支一起删除，没有两项授权就不用。

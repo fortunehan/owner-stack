@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 OWN_SKILLS = ["owner-mode", "setup-owner-stack"]
 OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "plugins/paseo-worktree-project/"]
-OWN_FILES = {".gitmodules", "plugins/rex-pack"}
+OWN_FILES = {".gitmodules", "GLOSSARY.md", "plugins/rex-pack"}
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
 SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".mjs", ".cjs", ".js", ".ts", ".rb", ".pl", ".ps1"}

@@ -42,6 +42,23 @@ def exclude_batches(root):
     git('check-ignore', '-q', '--', '.owner-mode/platform', cwd=root)
 
 
+def rex_report(task, work, current):
+    """只收 rex-pack 已判完成、在本票工作树里、且还没收过的一轮。"""
+    def rex_pack(*args):
+        return subprocess.check_output(['rex-pack', *args], cwd=work).decode('utf-8')
+
+    job = json.loads(rex_pack('status', task))['job']
+    if job['status'] != 'done':
+        sys.exit(f"本轮状态是 {job['status']}，不是 done，不收报告")
+    if Path(git('rev-parse', '--show-toplevel', cwd=job['workdir'])).resolve() != Path(work).resolve():
+        sys.exit(f"任务的工作目录是 {job['workdir']}，不在当前工作树")
+    for path in current.glob('*.json'):
+        saved = json.loads(path.read_text(encoding='utf-8'))
+        if (saved['task'], saved.get('round')) == (task, job['command_id']):
+            sys.exit(f'这一轮已收在 {path.name}')
+    return rex_pack('result', task, '--keep'), dict(round=job['command_id'], turn=job['turn'])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -50,7 +67,7 @@ def main():
     record = commands.add_parser('record')
     record.add_argument('--task', required=True)
     record.add_argument('--name', type=component, required=True)
-    record.add_argument('--source', type=Path, required=True)
+    record.add_argument('--source', type=Path, help='rex 批次省略时按任务 ID 向 rex-pack 取本轮报告')
     record.add_argument('--expected-head')
     for command in (start, commands.add_parser('show'), record):
         command.add_argument('batch', type=component)
@@ -89,11 +106,16 @@ def main():
         head = git('rev-parse', 'HEAD')
         if args.expected_head and args.expected_head != head:
             sys.exit('HEAD 与预期不符')
-        raw = args.source.read_bytes().decode('utf-8')
+        if args.source:
+            raw, origin = args.source.read_bytes().decode('utf-8'), dict(source=str(args.source.resolve()))
+        elif platform == 'rex':
+            raw, origin = rex_report(args.task, work, current)
+        else:
+            sys.exit('paseo 批次需要 --source')
         if not raw.strip() or not args.task.strip():
             sys.exit('缺少原始报告或任务 ID')
         entry = dict(platform=platform, task=args.task, cwd=work, branch=git('branch', '--show-current'),
-                     head=head, source=str(args.source.resolve()), raw=raw)
+                     head=head, **origin, raw=raw)
         with (current / (args.name + '.json')).open('x', encoding='utf-8') as output:
             json.dump(entry, output, ensure_ascii=False, indent=2)
 

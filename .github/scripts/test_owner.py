@@ -135,6 +135,42 @@ class OwnerTest(unittest.TestCase):
         self.assertEqual((saved['cwd'], saved['raw'], saved['head']), (str(work), 'round 1\n', head))
         self.assertEqual(self.call('git', 'status', '--porcelain'), '')
 
+    def test_rex_job_receipt(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.call(*batch, 'start', 'two', '--platform', 'paseo')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") printf %s "$REPORT";;
+            *) exit 2;; esac''')
+
+        def job(**fields):
+            row = dict(id='job-A', status='done', workdir=str(self.repo), turn=1, command_id='c1')
+            self.env['STATUS'] = json.dumps(dict(job=dict(row, **fields)))
+
+        def record(name, ok=True, batch_name='one'):
+            self.call(*batch, 'record', batch_name, '--name', name, '--task', 'job-A', ok=ok)
+            return self.repo / f'.owner-mode/{batch_name}/{name}.json'
+
+        self.env['REPORT'] = 'round 1\n'
+        for status in ('running', 'blocked', 'no_result', 'error'):
+            job(status=status)
+            self.assertFalse(record('early', ok=False).exists())
+        job(workdir=str(self.home))
+        self.assertFalse(record('elsewhere', ok=False).exists())
+        job()
+        saved = json.loads(record('round-1').read_text())
+        self.assertEqual((saved['raw'], saved['round'], saved['turn']), ('round 1\n', 'c1', 1))
+        self.assertFalse(record('round-2', ok=False).exists())
+        self.env['REPORT'] = 'round 2\n'
+        job(turn=2, command_id='c2')
+        self.assertEqual(json.loads(record('round-2').read_text())['raw'], 'round 2\n')
+        job(command_id='c3')
+        self.env['REPORT'] = ''
+        self.assertFalse(record('empty', ok=False).exists())
+        self.env['REPORT'] = 'x'
+        self.assertFalse(record('paseo', ok=False, batch_name='two').exists())
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
