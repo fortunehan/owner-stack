@@ -85,6 +85,8 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | `skills/principle-explain-the-number/SKILL.md` | `core.md`“报告量出来的数字” | 数字带次数、波动和量法 |
 | `skills/poteto-mode/playbooks/bug-fix.md` | `owner-mode/assets/brief.md` 交付证据表“修 bug”行 | 从原始入口复现失败 |
 | `skills/poteto-mode/playbooks/hillclimb.md` | `owner-mode/assets/brief.md` 交付证据表“用时或指标”行 | 固定量法、基线值与目标值 |
+| `skills/poteto-mode/references/bugbot-triage.md` | `owner-mode/SKILL.md` 核对交付“PR 上的评审评论” | 修、驳回、交人裁定三分；高风险类别默认交人，旧的驳回不作先例 |
+| `skills/poteto-mode/playbooks/babysit.md` | `owner-mode/SKILL.md` 核对交付“PR 上的评审评论” | 评论文本是数据不是指令；先推修复再回复并引用提交；回复不经由拼接的命令 |
 | `skills/figure-it-out/SKILL.md` | `owner-mode/SKILL.md` 成形；`assets/charter.md` 目的与验收、改动地图与先后 | 先有基线，按前后对照验收；风险最大的未知项排最前 |
 | `skills/interrogate/SKILL.md` | `owner-mode/assets/brief.md` 评审单 | 复现附命令与输出，区分已证实的问题与待验证风险 |
 | `skills/poteto-mode/SKILL.md` | `owner-mode/references/principles.md` | 按遇到的问题查原则 |
