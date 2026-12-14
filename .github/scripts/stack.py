@@ -178,6 +178,14 @@ def check() -> int:
     if listed - have:
         problems.append("owner-mode/references/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
 
+    craft = set(re.findall(r"`([a-z0-9-]+)`", "\n".join(
+        line for line in (ROOT / "skills/owner-mode/references/craft.md").read_text(encoding="utf-8").split("\n")
+        if line.startswith("| ")
+    )))
+    misplaced = sorted(craft - (set(repo_skills()) - set(OWN_SKILLS)) | {n for n in craft if n.startswith("principle-")})
+    if misplaced:
+        problems.append("owner-mode/references/craft.md 点了仓库里没有的上游技能，或把原则放进了这张表：" + "、".join(misplaced))
+
     rows = sources()
     if not rows:
         problems.append(f"{SOURCES.relative_to(ROOT)} 里没有读到对照表")
