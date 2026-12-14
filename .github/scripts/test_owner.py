@@ -135,6 +135,20 @@ class OwnerTest(unittest.TestCase):
         self.assertEqual((saved['cwd'], saved['raw'], saved['head']), (str(work), 'round 1\n', head))
         self.assertEqual(self.call('git', 'status', '--porcelain'), '')
 
+    def test_repo_option(self):
+        work = self.home / 'ticket'
+        self.call('git', 'worktree', 'add', '-q', '--detach', work, 'HEAD')
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'remote', '--platform', 'paseo', cwd=self.home, ok=False)
+        self.call(*batch, '--repo', self.home / 'missing', 'show', 'remote', cwd=self.home, ok=False)
+        self.call(*batch, '--repo', work, 'start', 'remote', '--platform', 'paseo', cwd=self.home)
+        self.assertIn(str(self.repo / '.owner-mode/remote'), self.call(*batch, '--repo', self.repo, 'show', 'remote', cwd=self.home))
+        (self.home / 'result.md').write_text('done\n')
+        self.call(*batch, '--repo', work, 'record', 'remote', '--name', '10-impl-1', '--task', 'agent-A',
+                  '--source', 'result.md', cwd=self.home)
+        saved = json.loads((self.repo / '.owner-mode/remote/10-impl-1.json').read_text())
+        self.assertEqual((saved['cwd'], saved['raw']), (str(work), 'done\n'))
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
