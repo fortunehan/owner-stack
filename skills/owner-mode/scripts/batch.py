@@ -1,8 +1,11 @@
 """Bind a batch once and preserve original dispatch and result evidence."""
 import argparse
 import json
+import os
+import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 
@@ -42,6 +45,30 @@ def exclude_batches(root):
     git('check-ignore', '-q', '--', '.owner-mode/platform', cwd=root)
 
 
+def changed_files(task, work):
+    """这一轮开始以来工作树变了哪些文件，含未提交和新建的；rex-pack 没留下可靠的起点时返回 None。"""
+    quiet = ('git', '-c', 'core.hooksPath=/dev/null', '-c', 'core.fsmonitor=false')
+    try:
+        log = subprocess.run(['rex-pack', 'log', '--job', task, '--json'], cwd=work, capture_output=True, check=True)
+        rounds = [row for row in json.loads(log.stdout)
+                  if row['op'] in ('job.launch', 'job.send') and not row['detail'].get('steered')]
+        if not rounds or rounds[-1]['outcome'] != 'ok' or not rounds[-1]['detail'].get('tree'):
+            return None
+        with tempfile.TemporaryDirectory() as scratch:
+            # 在索引副本里登记，不动用户的暂存区。
+            index = Path(scratch) / 'index'
+            shutil.copyfile(git('rev-parse', '--path-format=absolute', '--git-path', 'index', cwd=work), index)
+            env = dict(os.environ, GIT_INDEX_FILE=str(index))
+            subprocess.run([*quiet, 'add', '--all'], cwd=work, env=env, capture_output=True, check=True)
+            now = subprocess.check_output([*quiet, 'write-tree'], cwd=work, env=env, text=True).strip()
+        fields = subprocess.check_output(
+            [*quiet, 'diff-tree', '-r', '-z', '--no-renames', '--name-status', rounds[-1]['detail']['tree'], now],
+            cwd=work).decode('utf-8', 'replace').split('\0')[:-1]
+        return [f'{kind} {path}' for kind, path in zip(fields[::2], fields[1::2])]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError):
+        return None
+
+
 def rex_report(task, work, current):
     """只收 rex-pack 已判完成、在本票工作树里、且还没收过的一轮。"""
     def rex_pack(*args):
@@ -64,7 +91,7 @@ def rex_report(task, work, current):
     after = status()
     if (after['command_id'], after['status']) != (job['command_id'], 'done') or after.get('pending_command_id'):
         sys.exit('读取期间任务进入了新的一轮，没有收报告，请重新核对')
-    return raw, dict(round=job['command_id'], turn=job['turn'])
+    return raw, dict(round=job['command_id'], turn=job['turn'], changed=changed_files(task, work))
 
 
 def main():
@@ -126,6 +153,9 @@ def main():
                      head=head, **origin, raw=raw)
         with (current / (args.name + '.json')).open('x', encoding='utf-8') as output:
             json.dump(entry, output, ensure_ascii=False, indent=2)
+        if 'changed' in entry:
+            files = entry['changed']
+            print('本轮改动:', '未知，请自己核对差异' if files is None else ', '.join(files) or '无')
 
 
 if __name__ == '__main__':

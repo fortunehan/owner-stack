@@ -1,7 +1,7 @@
 # Rex 与 rex-pack
 
-每次派单前运行 `rex-pack workers --configured --check`，按用户指定的人选或 `name` 和 `notes` 选人，取 `id` 作为下方的 `worker`。
-核对模型、推理强度、权限、安装和登录；`check: null` 表示不能探测登录，Pi 原生不询问权限。
+开批时运行一次 `rex-pack workers --configured`，按用户指定的人选或 `name` 和 `notes` 选人，取 `id` 作为下方的 `worker`。
+安装和登录不用预检：派不出去时 `launch` 会直接说原因；Pi 的登录问题要到它窗格里看，它原生也不询问权限。
 缺人、职责冲突或版本不支持时先处理，不自选替代模型。
 备注只给所有者选人，不是授权，也不自动传给执行者；把本票职责和限制写进派单。
 日常派单不需要 Playbook。
@@ -25,10 +25,11 @@ rex-pack result "$job" --keep
 除非用户明确指定，本批沿用 worker 的审批设置，不传 `--approvals`，不另设所有者逐条审批。
 任务书仍限定本票可做的事；不得为了通行自动加 `--trust`、`--trust-hooks` 或放宽权限。
 
-记下 job ID、`worker_session`、`worker_parent`、`block_id`、`workdir`、`job_dir` 和轮次；显式定位的 job 不能指望 `recover` 代领。
+看板只记 job ID：窗格、目录、轮次和状态随时用 `rex-pack status "$job"` 查，谁在何时派单和追加用 `rex-pack log --job "$job"` 查。
+显式定位的 job 不能指望 `recover` 代领。
 `blocked`、`error`、超时和缺报告都需查原 job，等待中断仍用原 ID。
 执行者用自带的提问工具提问时，`wait` 返回 `blocked` 并列出问题；答案在任务书和本批授权内就用 `rex-pack answer "$job" "$request" --seq "$seq" "$text"` 答复，超出的转负责人。
 权限审批和保密答案只能由人在窗格里确认；Pi 的提问也在窗格里答。
-回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次。
+回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次，并列出这一轮改了哪些文件。
 返工用 `rex-pack send "$job" "$brief"`；需恢复时先核对原状态再决定是否 `resume`。
 按授权 `cleanup <job>` 只处理指定任务；`wt cleanup` 可能连分支一起删除，没有两项授权就不用。

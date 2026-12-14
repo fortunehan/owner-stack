@@ -9,7 +9,9 @@
 外部工作树优先走 `paseo workspace create --isolation local --path <目录>`，确认插件正在该 Host 运行，否则显式传 `--project <主项目ID>`。
 0.21.1 的本机 MCP `create_workspace` 目录路径绕过插件，必须显式指定主项目或改用 CLI。
 
-后台运行 `python3 <技能目录>/scripts/wait_agents.py <完整ID>…`；`--once` 只取一次快照。
+所有者自己就在 Paseo 里运行时，派完结束回合等通知，不轮询：完成、报错、提问和要权限都会通知，后台还没做完时通知里会写明，做完再通知一次。
+例外是 Codex 执行者自带的子代理，Paseo 看不见它还在跑。
+不在 Paseo 里时，后台运行 `python3 <技能目录>/scripts/wait_agents.py <完整ID>…`，`--once` 只取一次快照；不用 `paseo wait`，它会在后台还没做完时提前返回。
 它读 `paseo ls --json` 的 `status`、`waitingOn` 和可选的 `backgroundWork.count`，以及 `paseo permit ls --json` 的 `agentId`、`id`、`name`；Paseo 升级后先核对这些字段。
 出现 `ASK` 或 `PERMIT` 时读 `paseo logs <id> --json` 和 `paseo permit ls --json`，区分问题和权限，按授权答复后核对是否生效。
 提问可在运行中出现，答复后条目也可能滞留；按请求 ID 对账，不能看到过就忽略，也不要重复答复。
