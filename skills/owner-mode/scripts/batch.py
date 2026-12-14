@@ -47,7 +47,10 @@ def rex_report(task, work, current):
     def rex_pack(*args):
         return subprocess.check_output(['rex-pack', *args], cwd=work).decode('utf-8')
 
-    job = json.loads(rex_pack('status', task))['job']
+    def status():
+        return json.loads(rex_pack('status', task))['job']
+
+    job = status()
     if job['status'] != 'done':
         sys.exit(f"本轮状态是 {job['status']}，不是 done，不收报告")
     if Path(git('rev-parse', '--show-toplevel', cwd=job['workdir'])).resolve() != Path(work).resolve():
@@ -56,7 +59,12 @@ def rex_report(task, work, current):
         saved = json.loads(path.read_text(encoding='utf-8'))
         if (saved['task'], saved.get('round')) == (task, job['command_id']):
             sys.exit(f'这一轮已收在 {path.name}')
-    return rex_pack('result', task, '--keep'), dict(round=job['command_id'], turn=job['turn'])
+    raw = rex_pack('result', task, '--keep')
+    # 编号和正文分两次读，中间可能换了一轮；编号没变、也没有追加在途，正文才是这一轮的。
+    after = status()
+    if (after['command_id'], after['status']) != (job['command_id'], 'done') or after.get('pending_command_id'):
+        sys.exit('读取期间任务进入了新的一轮，没有收报告，请重新核对')
+    return raw, dict(round=job['command_id'], turn=job['turn'])
 
 
 def main():

@@ -185,6 +185,21 @@ class OwnerTest(unittest.TestCase):
         self.env['REPORT'] = 'x'
         self.assertFalse(record('paseo', ok=False, batch_name='two').exists())
 
+    def test_rex_receipt_refuses_a_round_that_changed_while_read(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") if [ -e "$HOME/read" ]; then echo "$AFTER"; else echo "$BEFORE"; fi;;
+            "result job-A --keep") touch "$HOME/read"; printf 'round 2';;
+            *) exit 2;; esac''')
+        row = dict(id='job-A', status='done', workdir=str(self.repo), turn=None, command_id='c1')
+        self.env['BEFORE'] = json.dumps(dict(job=row))
+        for after in (dict(command_id='c2'), dict(pending_command_id='c2'), dict(status='running')):
+            (self.home / 'read').unlink(missing_ok=True)
+            self.env['AFTER'] = json.dumps(dict(job=dict(row, **after)))
+            self.call(*batch, 'record', 'one', '--name', 'raced', '--task', 'job-A', ok=False)
+            self.assertFalse((self.repo / '.owner-mode/one/raced.json').exists())
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
