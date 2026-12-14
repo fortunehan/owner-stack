@@ -7,14 +7,14 @@
 pstack 里有两层东西：一个 agent 怎么把一件事做好的手艺，和谁来做、按什么步骤走、用哪个模型的指挥。
 本仓库留下手艺，把指挥换成 `owner-mode` 加 Paseo 或 rex-pack。
 
-- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`plugins/rex-session-panel/`、`.github/`、`.gitmodules`、`GLOSSARY.md` 和 `plugins/rex-pack` 子模块。
+- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`plugins/rex-session-panel/`、`.github/` 和 `GLOSSARY.md`。
 - 上游内容要么原样留着，要么列进下面的“不取的上游内容”整个删掉，不做局部修改。
 - 仓库里有什么，安装的人就装到什么：不想要的上游技能在这里删，不靠安装工具逐个关。
 
 `python3 .github/scripts/stack.py check` 守住这三条，每个 PR 都跑。
-`plugins/rex-pack` 固定到 [个人 fork](https://github.com/lideming0815/rex-pack)，不参与 pstack 同步。
-开发时运行 `git submodule update --init -- plugins/rex-pack`，只在子模块中修改 rex-pack。
-更新时先推送到 fork 并核实远端提交，再一起更新 gitlink 和安装脚本的 `PIN`、`TREE`（提交及其源码树）。
+rex-pack 用的是 [账本版](https://github.com/lideming0815/rex-pack-ledger)，在它自己的仓库里开发，不参与 pstack 同步，本仓库也不含它的代码。
+用哪个版本只记在安装脚本的 `PIN` 和 `TREE`（提交及其源码树）。
+更新时先推送到账本版并核实远端提交，再改这两个值。
 留下的上游技能里有几句话指向已不取的技能，检查会把它们列出来；这些句子不改，读到时跳过。
 
 ## 不取的上游内容

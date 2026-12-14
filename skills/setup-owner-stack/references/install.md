@@ -24,10 +24,9 @@ paseo plugin ls owner-worktree-project --home "$home" --json
 
 ## Rex
 
-`init rex` 展示 [rex-pack fork](https://github.com/lideming0815/rex-pack)、完整提交、预期源码树和目标路径，需先有已连接的 Rex、Node 26 以上、npm、Git 和 jq。
+`init rex` 展示 [rex-pack 账本版](https://github.com/lideming0815/rex-pack-ledger)、完整提交、预期源码树和目标路径，需先有已连接的 Rex、Node 26 以上、npm、Git 和 jq。
 可以只为这一条命令在 `PATH` 前加 Node 26 的 bin 目录，不改系统默认 Node。
-确认后 `init rex --apply` 优先从已初始化的 `plugins/rex-pack` 子模块克隆固定提交，否则从 fork 克隆。
-在临时副本核对源码树，不带入子模块工作区改动。
+确认后 `init rex --apply` 从账本版克隆固定提交，在临时副本核对源码树后才构建。
 构建后调用 `install-cli` 固定 Node，安装到 `~/.local/bin/rex-pack` 并把配套技能链接到 `~/.agents/skills/rex-pack`。
 不改 shell 配置、全局默认 Playbook 或现有安装；已有安装先检查命令实际指向和 `rex-pack --help` 是否支持 `workers --configured`。
 旧版本不认识角色字段时先升级，不要写入不兼容的配置。
