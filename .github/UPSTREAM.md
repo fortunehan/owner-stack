@@ -88,8 +88,8 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | `skills/figure-it-out/SKILL.md` | `owner-mode/SKILL.md` 成形；`assets/charter.md` 目的与验收、改动地图与先后 | 先有基线，按前后对照验收；风险最大的未知项排最前 |
 | `skills/interrogate/SKILL.md` | `owner-mode/assets/brief.md` 评审单 | 复现附命令与输出，区分已证实的问题与待验证风险 |
 | `skills/poteto-mode/SKILL.md` | `owner-mode/references/principles.md` | 按遇到的问题查原则 |
-| `skills/poteto-mode/SKILL.md` | `owner-mode/references/craft.md` | 按时机读手艺技能（写文字、定接口、修 bug、报数字等） |
-| `skills/poteto-mode/playbooks/bug-fix.md` | `owner-mode/references/craft.md` 的 `tdd`、`why` 行 | 有便宜测试入口时先写失败用例；查回归历史 |
+| `skills/poteto-mode/SKILL.md` | `owner-mode/references/craft.md` | 所有者按时机读手艺技能；实现方法只作可选参考 |
+| `skills/poteto-mode/playbooks/bug-fix.md` | `owner-mode/references/craft.md` 的 `why`、`tdd` 行 | 查回归历史；有便宜测试入口时先写失败用例 |
 | `skills/poteto-mode/playbooks/feature.md` | `owner-mode/references/principles.md` 成形的切票行与新能力行 | 拆分骨架与并行工作，梳理状态与分支 |
 
 从上游新取用一条做法时，在表里加一行。
