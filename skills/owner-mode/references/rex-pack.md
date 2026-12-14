@@ -9,7 +9,7 @@
 共享后台不能从 `REX_BLOCK`、`rex whoami` 或焦点猜目标，核实 session 和父 block，无法核实就问。
 
 ```sh
-rex-pack launch --session "$session" --block "$parent" -d "$ticket_dir" -w "$worker" -t "$brief"
+rex-pack launch --session "$session" --block "$parent" -d "$ticket_dir" -w "$worker" -f "$brief"
 rex-pack wait "$job" --timeout 10m
 rex-pack status "$job"
 rex-pack result "$job" --keep
@@ -25,7 +25,7 @@ rex-pack result "$job" --keep
 除非用户明确指定，本批沿用 worker 的审批设置，不传 `--approvals`，不另设所有者逐条审批。
 任务书仍限定本票可做的事；不得为了通行自动加 `--trust`、`--trust-hooks` 或放宽权限。
 
-job ID 不用抄，`batch.py show` 会列出；细节用 `rex-pack status "$job"` 和 `rex-pack log --job "$job"` 查。
+`$brief` 是批次目录里的派单文件，`batch.py show` 和面板据此认出任务，job ID 不用抄；细节用 `rex-pack status "$job"` 和 `rex-pack log --job "$job"` 查。
 显式定位的 job 不能指望 `recover` 代领。
 `blocked`、`error`、超时和缺报告都需查原 job，等待中断仍用原 ID。
 执行者用自带的提问工具提问时，`wait` 返回 `blocked` 并列出问题；答案在任务书和本批授权内就用 `rex-pack answer "$job" "$request" --seq "$seq" "$text"` 答复，超出的转负责人。
