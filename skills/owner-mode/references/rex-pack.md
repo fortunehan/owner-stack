@@ -9,7 +9,7 @@
 共享后台不能从 `REX_BLOCK`、`rex whoami` 或焦点猜目标，核实 session 和父 block，无法核实就问。
 
 ```sh
-rex-pack launch --session "$session" --block "$parent" -d "$ticket_dir" -w "$worker" -t "$brief"
+rex-pack launch --session "$session" --block "$parent" -d "$ticket_dir" -w "$worker" -f "$brief"
 rex-pack wait "$job" --timeout 10m
 rex-pack status "$job"
 rex-pack result "$job" --keep
@@ -25,11 +25,11 @@ rex-pack result "$job" --keep
 除非用户明确指定，本批沿用 worker 的审批设置，不传 `--approvals`，不另设所有者逐条审批。
 任务书仍限定本票可做的事；不得为了通行自动加 `--trust`、`--trust-hooks` 或放宽权限。
 
-看板只记 job ID：窗格、目录、轮次和状态随时用 `rex-pack status "$job"` 查，谁在何时派单和追加用 `rex-pack log --job "$job"` 查。
+`$brief` 是批次目录里的派单文件，`batch.py show` 和面板据此认出任务，job ID 不用抄；细节用 `rex-pack status "$job"` 和 `rex-pack log --job "$job"` 查。
 显式定位的 job 不能指望 `recover` 代领。
 `blocked`、`error`、超时和缺报告都需查原 job，等待中断仍用原 ID。
 执行者用自带的提问工具提问时，`wait` 返回 `blocked` 并列出问题；答案在任务书和本批授权内就用 `rex-pack answer "$job" "$request" --seq "$seq" "$text"` 答复，超出的转负责人。
 权限审批和保密答案只能由人在窗格里确认；Pi 的提问也在窗格里答。
 回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次，并列出这一轮改了哪些文件。
-返工用 `rex-pack send "$job" "$brief"`；需恢复时先核对原状态再决定是否 `resume`。
+返工用 `rex-pack send "$job" "$(cat "$rework")"`；需恢复时先核对原状态再决定是否 `resume`。
 按授权 `cleanup <job>` 只处理指定任务；`wt cleanup` 可能连分支一起删除，没有两项授权就不用。

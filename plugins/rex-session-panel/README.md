@@ -25,7 +25,7 @@ dofile("/path/to/owner-stack/plugins/rex-session-panel/init.lua").setup()
 | 选项 | 默认值 | 作用 |
 | --- | --- | --- |
 | `key` | `"shift+cmd+j"` | 快捷键 |
-| `materials` | `{ ".owner-mode/*" }` | 相对主仓根目录的批次目录。只要有文件提到所选任务 ID，就列出同目录的文件，命中的排在前面 |
+| `materials` | `{ ".owner-mode/*" }` | 相对主仓根目录的批次目录。所选任务的派单文件在里面，或有文件提到它的 ID，就列出同目录的文件，命中的排在前面 |
 | `bin` | 会话所在机器的 `~/.local/bin/rex-pack` | rex-pack 的命令，按参数拆成列表，用来指向另一份构建 |
 
 也可以用 `bin` 指向本地构建。
