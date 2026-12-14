@@ -180,7 +180,10 @@ def main():
     for command in (start, commands.add_parser('show'), record):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
-    root = main_root()
+    # 以前在子模块里开的批次留在子模块自己的位置，原地续做。
+    root = own_root().resolve(strict=True)
+    if not any((root / folder / args.batch).exists() for folder in ('.owner-mode', '.paseo-owner')):
+        root = main_root()
     if git('rev-parse', '--is-bare-repository', cwd=root) != 'false':
         sys.exit('需要非裸仓库的主检出')
     current = root / '.owner-mode' / args.batch
@@ -190,8 +193,7 @@ def main():
     binding = current / 'platform'
     if args.command == 'start':
         platform = args.platform or preference()
-        # 以前在子模块里开的批次落在子模块自己的 Git 目录。
-        if legacy.exists() or current.exists() or (own_root() / '.owner-mode' / args.batch).exists():
+        if legacy.exists() or current.exists():
             sys.exit('已有批次，先用 show 对账')
         exclude_batches(root)
         current.mkdir(parents=True, mode=0o700)

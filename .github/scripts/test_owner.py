@@ -331,10 +331,13 @@ class OwnerTest(unittest.TestCase):
             self.call(*batch, 'record', 'one', '--name', f'r{number}', '--task', 'a', '--source', report, cwd=folder)
             saved = json.loads((self.repo / f'.owner-mode/one/r{number}.json').read_text())
             self.assertEqual(saved['cwd'], str(folder))
-        # 以前在子模块里开的批次落在它自己的 Git 目录，不能另开一个同名的。
-        old = self.repo / '.git/modules/module/.owner-mode/old'
-        old.mkdir(parents=True)
-        self.call(*batch, 'start', 'old', '--platform', 'rex', cwd=work, ok=False)
+        # 以前在子模块里开的批次留在它自己的位置：原地续做，不另开，也不错写进主仓库的同名批次。
+        own = self.repo / '.git/modules/module'
+        for folder, name in (('.owner-mode', 'one'), ('.owner-mode', 'old'), ('.paseo-owner', 'older')):
+            (own / folder / name).mkdir(parents=True)
+            (own / folder / name / 'platform').write_text('paseo\n')
+            self.assertIn(f'.git/modules/module/{folder}/{name}', self.call(*batch, 'show', name, cwd=work))
+            self.call(*batch, 'start', name, '--platform', 'rex', cwd=work, ok=False)
 
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
