@@ -180,7 +180,7 @@ def main():
     for command in (start, commands.add_parser('show'), record):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
-    # 以前在子模块里开的批次留在子模块自己的位置，原地续做。
+    # 以前在子模块里开的批次在子模块自己的位置，先认它，不另开同名的。
     root = own_root().resolve(strict=True)
     if not any((root / folder / args.batch).exists() for folder in ('.owner-mode', '.paseo-owner')):
         root = main_root()
