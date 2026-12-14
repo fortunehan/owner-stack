@@ -17,7 +17,7 @@
 | --- | --- | --- |
 | [`owner-mode`](../skills/owner-mode/SKILL.md) | 仓库所有者：确认一批任务的目标与授权，组织实现和独立评审，按实际结果验收与交接 | 说“作为仓库所有者推进” |
 | [`setup-owner-stack`](../skills/setup-owner-stack/SKILL.md) | 设置协作平台或把[共用工程约定](../skills/setup-owner-stack/core.md)装进各家 agent 的全局规则文件 | 输入 `/setup-owner-stack` |
-| pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md)，到了写文字、定接口、修 bug、报数字等时机按[手艺技能索引](../skills/owner-mode/references/craft.md)读对应技能 |
+| pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md)，写文字、查回归、读数字等时机按需查[手艺技能索引](../skills/owner-mode/references/craft.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
 
