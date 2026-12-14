@@ -1,21 +1,36 @@
 ---
 name: setup-owner-stack
-description: 把 owner-stack 的共用工程约定装进本机各家 agent 的全局规则文件，或在约定更新后重新同步。用户输入 /setup-owner-stack，或说“安装共用约定”“同步全局规则”时使用。
+description: 仅显式调用。无参数同步共用工程约定；status 查看环境，init 准备 Paseo 或 Rex，use 和 reset 设置或清除新批次的平台偏好。
 disable-model-invocation: true
-compatibility: 需要 python3（3.9 及以上）。
 ---
 
-# 安装共用约定
+# 配置 owner-stack
 
-本技能目录里有两个文件：[core.md](core.md) 是共用约定的正文，[sync.py](sync.py) 把它写进各家 agent 的全局规则文件。
+需要 Python 3.9 以上。
+只咨询时解释，不改配置；客户端技能、Hook、模型登录和主机信任由用户管理。
+
+## 有参数：协作平台
+
+运行 `python3 <技能目录>/scripts/setup.py <参数>`，用[设置脚本](scripts/setup.py)执行对应操作，结束后返回，不运行 `sync.py`。
+
+- `status` 只读显示新批偏好及来源、工具路径、连接和可选插件状态，不能证明当前会话有角色、权限或正确的派单目标。
+- `init paseo` 或 `init rex` 只检查选中平台，按[安装说明](references/install.md)列出缺口、来源、作用范围和撤销方式。
+  确认具体安装项及目标后才加 `--apply`，不改变偏好。
+- `use paseo` 或 `use rex` 为所有工程设置新批次的默认平台，`reset` 清除默认值。
+  只读写 Git 全局配置文件中的 `ownerStack.platform`，忽略仓库和引入文件中的同名设置，不删除它们。
+  只为本批指定平台时不改全局偏好。
+
+## 无参数：同步共用约定
+
+[core.md](core.md) 是共用约定的正文，[sync.py](sync.py) 把它写进各家 agent 的全局规则文件。
 它改的是用户的全局配置，只在用户明确要求时运行。
 
-## 写到哪里
+### 写到哪里
 
 Claude Code、Codex、Pi、Gemini CLI 与 Antigravity 的全局规则文件，只处理本机已安装的那几家；具体路径以 `sync.py check` 的输出为准。
 正文写在 `SHARED_RULES_START` 与 `SHARED_RULES_END` 两行标记之间，标记以外的内容它不动。
 
-## 步骤
+### 步骤
 
 1. 运行 `python3 <本文件所在目录>/sync.py check`，把输出告诉用户：哪些文件一致，哪些要插入或替换。
 2. 运行 `python3 <本文件所在目录>/sync.py`。
@@ -25,7 +40,7 @@ Claude Code、Codex、Pi、Gemini CLI 与 Antigravity 的全局规则文件，�
 4. 脚本报“标记不成对”时它没有改任何文件：把那个文件里两种标记所在的行给用户看，由用户修好后重跑。
 5. 告诉用户：新约定从各家 agent 的下一个新会话开始生效。
 
-## 改约定
+### 改约定
 
 约定的唯一出处是本目录的 `core.md`。
 标记段里的内容每次同步都会被覆盖，不在规则文件里直接改。

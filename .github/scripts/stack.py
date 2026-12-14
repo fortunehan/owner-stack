@@ -6,7 +6,7 @@
   stack.py report <旧> <新>     用 Markdown 报告上游两个提交之间需要回看的变化
   stack.py merge <提交>         把上游的提交合进当前分支，不取的内容保持删除；清单外有冲突时退出码 1
   stack.py link [agent…]        把仓库里的全部技能软链进 agent 的技能目录（默认本机装了的每一家）
-  stack.py update               拉取当前分支，补链新技能、清掉失效的软链，并同步共用约定
+  stack.py update               拉取当前分支，补链新技能、清掉失效的软链
   stack.py unlink               删除指向本克隆的软链
   stack.py status               列出各家技能目录里本仓库技能的状态
 
@@ -24,8 +24,9 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["paseo-owner", "setup-owner-stack"]
-OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/"]
+OWN_SKILLS = ["owner-mode", "setup-owner-stack"]
+OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "plugins/paseo-worktree-project/", "plugins/owner-dependencies/"]
+OWN_FILES = {".gitmodules", "plugins/rex-pack", "AGENTS.md"}
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
 SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".mjs", ".cjs", ".js", ".ts", ".rb", ".pl", ".ps1"}
@@ -132,7 +133,7 @@ def check() -> int:
         changed[path] = "A"
     outside = sorted(
         f for f, mark in changed.items()
-        if not any(f.startswith(p) for p in OWN_PATHS) and not (mark == "D" and is_removed(f))
+        if f not in OWN_FILES and not any(f.startswith(p) for p in OWN_PATHS) and not (mark == "D" and is_removed(f))
     )
     if outside:
         problems.append("改到了自有路径以外的文件（上游文件要么原样留，要么列进“不取的上游内容”整个删）：\n  " + "\n  ".join(outside))
@@ -149,18 +150,41 @@ def check() -> int:
         skill_md = ROOT / "skills" / name / "SKILL.md"
         if not skill_md.exists():
             problems.append(f"自有技能缺少 SKILL.md：{name}")
-        elif not re.search(rf"^name: {re.escape(name)}$", skill_md.read_text(encoding="utf-8"), re.M):
-            problems.append(f"自有技能的 name 与目录名不一致：{name}")
+            continue
+        text = skill_md.read_text(encoding="utf-8")
+        front, separator, body = text.partition("\n---\n")
+        header = front.splitlines()
+        fields = {line.partition(": ")[0] for line in header[1:]}
+        expected = {"name", "description"}
+        if name == "setup-owner-stack":
+            expected.add("disable-model-invocation")
+        if (not separator or not body.strip() or header[:1] != ["---"] or fields != expected or len(header) != len(expected) + 1
+                or f"name: {name}" not in header or not any(re.match(r"description: \S", line) for line in header)
+                or explicit_only(text) != (name == "setup-owner-stack")):
+            problems.append(f"自有技能的元数据或触发方式不符：{name}")
+        for doc in skill_md.parent.rglob("*.md"):
+            for target in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", doc.read_text(encoding="utf-8")):
+                path = (doc.parent / target).resolve()
+                if not path.is_relative_to(skill_md.parent.resolve()) or not path.is_file():
+                    problems.append(f"技能内资源不可用：{doc.name} -> {target}")
 
     listed = set(re.findall(r"`([a-z-]+)`", "\n".join(
-        line for line in (ROOT / "skills/paseo-owner/principles.md").read_text(encoding="utf-8").split("\n")
+        line for line in (ROOT / "skills/owner-mode/references/principles.md").read_text(encoding="utf-8").split("\n")
         if line.startswith("| ")
     )))
     have = {name[len("principle-"):] for name in repo_skills() if name.startswith("principle-")}
     if have - listed:
-        problems.append("仓库里有、paseo-owner/principles.md 没安排时机的原则：" + "、".join(sorted(have - listed)))
+        problems.append("仓库里有、owner-mode/references/principles.md 没安排时机的原则：" + "、".join(sorted(have - listed)))
     if listed - have:
-        problems.append("paseo-owner/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
+        problems.append("owner-mode/references/principles.md 点了、仓库里没有的原则：" + "、".join(sorted(listed - have)))
+
+    craft = set(re.findall(r"`([a-z0-9-]+)`", "\n".join(
+        line for line in (ROOT / "skills/owner-mode/references/craft.md").read_text(encoding="utf-8").split("\n")
+        if line.startswith("| ")
+    )))
+    misplaced = sorted(craft - (set(repo_skills()) - set(OWN_SKILLS)) | {n for n in craft if n.startswith("principle-")})
+    if misplaced:
+        problems.append("owner-mode/references/craft.md 点了仓库里没有的上游技能，或把原则放进了这张表：" + "、".join(misplaced))
 
     rows = sources()
     if not rows:
@@ -173,7 +197,7 @@ def check() -> int:
         print("\n".join(problems))
         return 1
     print(
-        f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS)} 个自有路径内，"
+        f"通过：与上游 {base[:7]} 相比，改动只在 {len(OWN_PATHS) + len(OWN_FILES)} 个自有路径内，"
         f"另有 {len(removed())} 处上游内容整个不取；对照表 {len(rows)} 行的来源文件上游都在"
     )
     hits = dangling()
@@ -308,7 +332,12 @@ def link(agents: list[str]) -> int:
     backup_root = Path.home() / ".cache/owner-stack" / f"replaced-{time.strftime('%Y%m%d-%H%M%S')}"
     names = repo_skills()
     refused = 0
-    for agent in agents or list(dirs):
+    selected = list(dict.fromkeys(agents or dirs))
+    stale_links = {
+        agent: [dest for dest in dirs[agent].iterdir() if here(dest) and not dest.exists()]
+        for agent in selected if dirs[agent].is_dir()
+    }
+    for agent in selected:
         base = dirs[agent]
         if not base.is_dir():
             if agents:
@@ -345,7 +374,7 @@ def link(agents: list[str]) -> int:
             else:
                 dest.symlink_to(src)
                 done += 1
-        stale = [d for d in sorted(base.iterdir()) if here(d) and not d.exists()]
+        stale = [dest for dest in stale_links[agent] if dest.is_symlink() and not dest.exists()]
         for dest in stale:
             dest.unlink()
             print(f"已清掉失效的软链  {dest}")
@@ -359,9 +388,7 @@ def update() -> int:
     pulled = subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"])
     if pulled.returncode:
         return pulled.returncode
-    linked = link([])
-    synced = subprocess.run([sys.executable, str(ROOT / "skills/setup-owner-stack/sync.py")]).returncode
-    return linked or synced
+    return link([])
 
 
 def status(remove: bool = False) -> int:
