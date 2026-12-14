@@ -6,11 +6,26 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+from datetime import datetime
 from pathlib import Path
 
 
 def git(*args, cwd=None):
     return subprocess.check_output(['git', *args], cwd=cwd, text=True).rstrip('\n')
+
+
+def main_root(cwd=None):
+    """主检出的路径；子模块的工作树归到它所在的主仓库。"""
+    root = git('worktree', 'list', '--porcelain', '-z', cwd=cwd).split('\0', 1)[0].removeprefix('worktree ')
+    bound = subprocess.run(['git', 'config', '--get', 'core.worktree'], cwd=root, capture_output=True, text=True)
+    if bound.returncode == 0:
+        common = git('rev-parse', '--path-format=absolute', '--git-common-dir', cwd=root)
+        checkout = Path(common, bound.stdout.rstrip('\n'))
+        parent = git('rev-parse', '--show-superproject-working-tree', cwd=checkout) if checkout.is_dir() else ''
+        if parent:
+            return main_root(parent)
+    return Path(root).resolve(strict=True)
 
 
 def component(name):
@@ -82,16 +97,54 @@ def rex_report(task, work, current):
         sys.exit(f"本轮状态是 {job['status']}，不是 done，不收报告")
     if Path(git('rev-parse', '--show-toplevel', cwd=job['workdir'])).resolve() != Path(work).resolve():
         sys.exit(f"任务的工作目录是 {job['workdir']}，不在当前工作树")
-    for path in current.glob('*.json'):
-        saved = json.loads(path.read_text(encoding='utf-8'))
+    for name, saved in receipts(current).items():
         if (saved['task'], saved.get('round')) == (task, job['command_id']):
-            sys.exit(f'这一轮已收在 {path.name}')
+            sys.exit(f'这一轮已收在 {name}.json')
     raw = rex_pack('result', task, '--keep')
     # 编号和正文分两次读，中间可能换了一轮；编号没变、也没有追加在途，正文才是这一轮的。
     after = status()
     if (after['command_id'], after['status']) != (job['command_id'], 'done') or after.get('pending_command_id'):
         sys.exit('读取期间任务进入了新的一轮，没有收报告，请重新核对')
     return raw, dict(round=job['command_id'], turn=job['turn'], changed=changed_files(task, work))
+
+
+def receipts(current):
+    saved = {path.stem: json.loads(path.read_text(encoding='utf-8')) for path in sorted(current.glob('*.json'))}
+    return {name: entry for name, entry in saved.items() if isinstance(entry, dict) and 'task' in entry}
+
+
+def show(platform, root, current):
+    """状态现查现列，不靠人抄；手写的看板只标出多久没改。"""
+    board = current / 'board.md'
+    age = f'{(time.time() - board.stat().st_mtime) / 3600:.1f} 小时前改过' if board.exists() else '还没写'
+    print(f'看板 board.md：{age}')
+    saved = receipts(current)
+    for name, entry in saved.items():
+        print(f"收据 {name}：{entry['task']} {entry['branch']}@{entry['head'][:7]}")
+    if platform != 'rex':
+        return
+    print('开批以来在本仓库工作树里派的任务：')
+    try:
+        jobs = json.loads(subprocess.check_output(['rex-pack', 'ls', '--all'], cwd=root, stderr=subprocess.PIPE))
+    except (OSError, subprocess.SubprocessError, ValueError):
+        print('  读不到，请自己运行 rex-pack ls --all')
+        return
+    since = (current / 'platform').stat().st_mtime
+    for job in jobs:
+        mine = [entry for entry in saved.values() if entry['task'] == job['id']]
+        work = job['workdir']
+        try:
+            opened = datetime.fromisoformat(job['created_at'].replace('Z', '+00:00')).timestamp() >= since
+            if not mine and not (opened and main_root(work) == root):
+                continue
+            at = f"{git('branch', '--show-current', cwd=work)}@{git('describe', '--always', '--dirty', '--exclude=*', cwd=work)}"
+        except (OSError, subprocess.SubprocessError):
+            if not mine:
+                continue
+            at = '工作树已不在'
+        unread = job['status'] == 'done' and job['command_id'] not in [entry.get('round') for entry in mine]
+        pending = '，本轮未收' if unread else ''
+        print(f"  {job['id']} {job['status']}，收了 {len(mine)} 轮{pending}，{at}，{work}")
 
 
 def main():
@@ -107,8 +160,7 @@ def main():
     for command in (start, commands.add_parser('show'), record):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
-    main_path = git('worktree', 'list', '--porcelain', '-z').split('\0', 1)[0].removeprefix('worktree ')
-    root = Path(main_path).resolve(strict=True)
+    root = main_root()
     if git('rev-parse', '--is-bare-repository', cwd=root) != 'false':
         sys.exit('需要非裸仓库的主检出')
     current = root / '.owner-mode' / args.batch
@@ -135,6 +187,8 @@ def main():
     if legacy.exists() or platform not in ('rex', 'paseo'):
         sys.exit('批次绑定冲突或损坏，请核对原任务')
     print(platform, current)
+    if args.command == 'show':
+        show(platform, root, current)
     if args.command == 'record':
         git('check-ignore', '-q', '--', str(current), cwd=root)
         work = git('rev-parse', '--show-toplevel')
@@ -149,6 +203,7 @@ def main():
             sys.exit('paseo 批次需要 --source')
         if not raw.strip() or not args.task.strip():
             sys.exit('缺少原始报告或任务 ID')
+        rounds = 1 + sum(entry['task'] == args.task for entry in receipts(current).values())
         entry = dict(platform=platform, task=args.task, cwd=work, branch=git('branch', '--show-current'),
                      head=head, **origin, raw=raw)
         with (current / (args.name + '.json')).open('x', encoding='utf-8') as output:
@@ -156,6 +211,8 @@ def main():
         if 'changed' in entry:
             files = entry['changed']
             print('本轮改动:', '未知，请自己核对差异' if files is None else ', '.join(files) or '无')
+        if rounds > 1:
+            print(f'这是该任务收下的第 {rounds} 轮。还没收拢就先查历次修复共同依赖的前提，再决定改设计、换人或按授权拆出。')
 
 
 if __name__ == '__main__':

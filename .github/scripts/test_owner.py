@@ -241,6 +241,77 @@ class OwnerTest(unittest.TestCase):
             self.assertIsNone(files)
             self.assertIn('未知', shown)
 
+    def test_show_lists_the_state_nobody_wrote_down(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        work = self.home / 'ticket'
+        self.call('git', 'worktree', 'add', '-q', '-b', 'ticket', work, 'HEAD')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "ls --all") echo "$JOBS";;
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            *) exit 2;; esac''')
+
+        def jobs(**fields):
+            row = dict(dict(id='job-A', status='done', workdir=str(work), turn=None, command_id='c1',
+                            created_at='2099-01-01T00:00:00.000Z'), **fields)
+            others = [dict(row, id='job-old', created_at='2020-01-01T00:00:00.000Z'),
+                      dict(row, id='job-elsewhere', workdir=str(self.home)),
+                      dict(row, id='job-gone', workdir=str(self.home / 'gone'))]
+            self.env.update(JOBS=json.dumps([row, *others]), STATUS=json.dumps(dict(job=row)))
+
+        def show():
+            return self.call(*batch, 'show', 'one')
+
+        def line():
+            return next(row for row in show().splitlines() if row.startswith('  job-A '))
+
+        head = self.call('git', 'rev-parse', '--short=7', 'HEAD').strip()
+        jobs(status='running')
+        self.assertIn('还没写', show())
+        for other in ('job-old', 'job-elsewhere', 'job-gone'):
+            self.assertNotIn(other, show())
+        self.assertIn(f'running，收了 0 轮，ticket@{head}，{work}', line())
+        jobs()
+        self.assertIn('done，收了 0 轮，本轮未收', line())
+        record = (*batch, 'record', 'one', '--task', 'job-A', '--name')
+        self.assertNotIn('前提', self.call(*record, 'first', cwd=work))
+        self.assertIn('done，收了 1 轮，ticket', line())
+        jobs(command_id='c2')
+        self.assertIn('收了 1 轮，本轮未收', line())
+        shown = self.call(*record, 'second', cwd=work)
+        self.assertIn('第 2 轮', shown)
+        self.assertIn('前提', shown)
+        board = self.repo / '.owner-mode/one/board.md'
+        board.write_text('x')
+        os.utime(board, (board.stat().st_atime, board.stat().st_mtime - 3 * 3600))
+        (work / 'MIRROR.md').write_text('x')
+        self.assertIn('3.0 小时前改过', show())
+        self.assertIn(f'ticket@{head}-dirty', line())
+        # 合入后工作树清掉了，收过报告的任务仍列出来。
+        self.call('git', 'worktree', 'remove', '--force', work)
+        self.assertIn('收了 2 轮，工作树已不在', line())
+        self.env['JOBS'] = 'broken'
+        self.assertIn('rex-pack ls --all', show())
+
+    def test_submodule_worktree_uses_the_batch_of_its_repository(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        source, work = self.home / 'source', self.home / 'module-ticket'
+        commit = ('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+                  'commit', '-q', '--allow-empty', '-m', 'x')
+        self.call('git', 'init', '-q', source, cwd=self.home)
+        self.call(*commit, cwd=source)
+        self.call('git', '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', source, 'module')
+        self.call(*commit)
+        self.call('git', 'worktree', 'add', '-q', '--detach', work, cwd=self.repo / 'module')
+        self.call(*batch, 'start', 'one', '--platform', 'paseo')
+        report = self.home / 'result.md'
+        report.write_text('round 1')
+        for number, folder in enumerate((self.repo / 'module', work)):
+            self.call(*batch, 'record', 'one', '--name', f'r{number}', '--task', 'a', '--source', report, cwd=folder)
+            saved = json.loads((self.repo / f'.owner-mode/one/r{number}.json').read_text())
+            self.assertEqual(saved['cwd'], str(folder))
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
