@@ -200,6 +200,47 @@ class OwnerTest(unittest.TestCase):
             self.call(*batch, 'record', 'one', '--name', 'raced', '--task', 'job-A', ok=False)
             self.assertFalse((self.repo / '.owner-mode/one/raced.json').exists())
 
+    def test_rex_receipt_lists_what_the_round_changed(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            "log --job job-A --json") echo "$LOG";;
+            *) exit 2;; esac''')
+        base = self.call('git', 'rev-parse', 'HEAD').strip()
+        (self.repo / 'MIRROR.md').write_text('已有未提交改动\n')
+        dirty = self.call('git', 'stash', 'create').strip()
+        launched = dict(op='job.launch', outcome='ok', detail=dict(command_id='c1', head=base, tree=base))
+        sent = dict(op='job.send', outcome='ok', detail=dict(command_id='c2', steered=False, head=base, tree=dirty))
+        steer = dict(op='job.send', outcome='ok', detail=dict(command_id='c2', steered=True))
+
+        def changed(name, *rows):
+            self.env['LOG'] = json.dumps(rows)
+            self.env['STATUS'] = json.dumps(dict(job=dict(
+                id='job-A', status='done', workdir=str(self.repo), turn=None, command_id=name)))
+            shown = self.call(*batch, 'record', 'one', '--name', name, '--task', 'job-A')
+            saved = json.loads((self.repo / f'.owner-mode/one/{name}.json').read_text())
+            return saved['changed'], shown
+
+        # 收据里只有这一轮的变化：评审没动文件就是空的，之前就脏着的文件不算。
+        self.assertEqual(changed('review', launched, sent, steer)[0], [])
+        (self.repo / 'MIRROR.md').write_text('又改了\n')
+        (self.repo / '新 文件').write_text('x')
+        files, shown = changed('rework', launched, sent, steer)
+        self.assertEqual(files, ['M MIRROR.md', 'A 新 文件'])
+        self.assertIn('新 文件', shown)
+        self.call('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'x')
+        self.assertEqual(changed('committed', launched, sent)[0], files)
+        self.assertEqual(self.call('git', 'status', '--porcelain', '-z'), '?? 新 文件\0')
+        # 说不准就写未知，不当作没改。
+        unfinished = dict(sent, outcome=None, detail={})
+        blind = dict(sent, detail=dict(command_id='c2', steered=False, head=base, tree=None))
+        for number, rows in enumerate(([], [launched, unfinished], [launched, blind])):
+            files, shown = changed(f'unknown-{number}', *rows)
+            self.assertIsNone(files)
+            self.assertIn('未知', shown)
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
