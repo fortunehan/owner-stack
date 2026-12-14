@@ -1,6 +1,7 @@
 """Bind a batch once and preserve original dispatch and result evidence."""
 import argparse
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,7 @@ def exclude_batches(root):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--repo', type=Path, help='在该目录运行，等同先进入它；record 指向本票工作树')
     commands = parser.add_subparsers(dest='command', required=True)
     start = commands.add_parser('start')
     start.add_argument('--platform', choices=['rex', 'paseo'])
@@ -55,6 +57,10 @@ def main():
     for command in (start, commands.add_parser('show'), record):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
+    if args.repo:
+        if getattr(args, 'source', None):
+            args.source = args.source.absolute()
+        os.chdir(args.repo)
     main_path = git('worktree', 'list', '--porcelain', '-z').split('\0', 1)[0].removeprefix('worktree ')
     root = Path(main_path).resolve(strict=True)
     if git('rev-parse', '--is-bare-repository', cwd=root) != 'false':
