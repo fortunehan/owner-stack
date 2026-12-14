@@ -12,10 +12,9 @@ from pathlib import Path
 
 KEY = 'ownerStack.platform'
 PLATFORMS = ('paseo', 'rex')
-PACK = 'https://github.com/lideming0815/rex-pack.git'
-PIN = 'b9a646dd3efb9369e80d0eab82596e07b44edf80'
-TREE = '4f2ad667b5855fbb00f7d975858abc2866d0b4a1'
-MODULE = Path(__file__).resolve().parents[3] / 'plugins/rex-pack'
+PACK = 'https://github.com/lideming0815/rex-pack-ledger.git'
+PIN = 'ce9de64b5e39fdcb7fc5ff7ed359f60f5978c8e7'
+TREE = 'b37d383b1b9dc0a870c270b92f8a26cca88bedef'
 PLUGIN = 'owner-worktree-project'
 
 
@@ -96,8 +95,7 @@ def rex(apply):
     root = Path.home() / '.local/share/owner-stack' / f'rex-pack-{TREE}'
     bin_dir = Path.home() / '.local/bin'
     skill = Path.home() / '.agents/skills/rex-pack'
-    source = MODULE if (MODULE / '.git').exists() else PACK
-    print(PACK, PIN, '来源:', source, '源码树:', TREE)
+    print(PACK, PIN, '源码树:', TREE)
     print('Node >=26、npm、jq；将安装到', root, bin_dir / 'rex-pack', skill)
     launcher = bin_dir / 'rex-pack'
     old = previous(root, launcher, skill)
@@ -120,7 +118,7 @@ def rex(apply):
     root.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=root.parent) as tmp:
         stage = Path(tmp) / 'pack'
-        subprocess.run(['git', 'clone', '--no-checkout', '--no-hardlinks', source, stage], check=True)
+        subprocess.run(['git', 'clone', '--no-checkout', PACK, stage], check=True)
         subprocess.run(['git', 'checkout', '--detach', PIN], cwd=stage, check=True)
         if read('git', '-C', stage, 'write-tree') != TREE:
             sys.exit('rex-pack 源码树与固定版本不符，已停止构建')

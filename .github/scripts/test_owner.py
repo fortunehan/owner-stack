@@ -364,15 +364,11 @@ class OwnerTest(unittest.TestCase):
 
     def test_rex_source(self):
         setup = runpy.run_path(str(SETUP))
-        url = self.call('git', 'config', '-f', ROOT / '.gitmodules', '--get', 'submodule.plugins/rex-pack.url')
-        self.assertEqual(setup['PACK'], url.strip())
-        entry = self.call('git', '-C', ROOT, 'ls-files', '--stage', '--', 'plugins/rex-pack')
-        self.assertEqual(entry.split(), ['160000', setup['PIN'], '0', 'plugins/rex-pack'])
-        if (ROOT / 'plugins/rex-pack/.git').exists():
-            tree = self.call('git', '-C', ROOT / 'plugins/rex-pack', 'rev-parse', setup['PIN'] + '^{tree}')
-            self.assertEqual(tree.strip(), setup['TREE'])
         preview = self.call(sys.executable, SETUP, 'init', 'rex')
-        self.assertIn(setup['TREE'], preview)
+        for pinned in ('PACK', 'PIN', 'TREE'):
+            self.assertIn(setup[pinned], preview)
+        self.assertRegex(setup['PIN'] + setup['TREE'], '^[0-9a-f]{80}$')
+        self.assertEqual(self.call('git', '-C', ROOT, 'ls-files', '--stage', '--', 'plugins/rex-pack', '.gitmodules'), '')
         self.assertFalse((self.home / '.local').exists())
 
     def test_archive(self):

@@ -8,7 +8,7 @@
 </p>
 
 [pstack](https://github.com/backnotprop/pstack) 里有两层东西：一个 agent 怎么把一件事做好的**手艺**，和谁来做、按什么步骤走、用哪个模型的**指挥**。
-本仓库留下手艺，把指挥换成 `owner-mode` 加 [Paseo](https://paseo.sh) 或 [rex-pack 子模块](../plugins/rex-pack)，并继续跟着上游升级。
+本仓库留下手艺，把指挥换成 `owner-mode` 加 [Paseo](https://paseo.sh) 或 [rex-pack 账本版](https://github.com/lideming0815/rex-pack-ledger)，并继续跟着上游升级。
 适用于 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等支持 [Agent Skills](https://agentskills.io) 的工具。
 
 ## 里面有什么
