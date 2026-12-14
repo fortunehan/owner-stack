@@ -21,6 +21,11 @@ jobs:
         run: python3 mirror-assets/codex-policy.py --check
       - name: 规则同步脚本
         run: python3 .github/scripts/test_sync.py
+      - run: python3 .github/scripts/test_owner.py
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test .github/scripts/test_worktree.mjs
 
   macos-system-python:
     # macOS 自带的 python3 是 3.9，普通用户跑 sync.py 用的就是它
@@ -31,4 +36,5 @@ jobs:
           fetch-depth: 0
       - run: /usr/bin/python3 --version
       - run: /usr/bin/python3 .github/scripts/test_sync.py
+      - run: /usr/bin/python3 .github/scripts/test_owner.py
       - run: /usr/bin/python3 .github/scripts/stack.py check

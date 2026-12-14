@@ -3,26 +3,28 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/overview-dark.svg">
-    <img src="assets/overview-light.svg" width="100%" alt="pstack 里有指挥和手艺两层。owner-stack 不取指挥，换成 paseo-owner 加 Paseo 的 Agent profile；手艺原样保留，每周经 PR 跟上游；另加一份共用约定。技能和约定一起装进 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等 agent。">
+    <img src="assets/overview-light.svg" width="100%" alt="pstack 里有指挥和手艺两层。owner-stack 不取指挥，换成 owner-mode 加 Paseo 或 rex-pack；手艺原样保留，每周经 PR 跟上游；另加一份共用约定。技能和约定一起装进 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等 agent。">
   </picture>
 </p>
 
 [pstack](https://github.com/backnotprop/pstack) 里有两层东西：一个 agent 怎么把一件事做好的**手艺**，和谁来做、按什么步骤走、用哪个模型的**指挥**。
-本仓库留下手艺，把指挥换成 `paseo-owner` 加 [Paseo](https://paseo.sh) 的 Agent profile，并继续跟着上游升级。
+本仓库留下手艺，把指挥换成 `owner-mode` 加 [Paseo](https://paseo.sh) 或 [rex-pack 账本版](https://github.com/lideming0815/rex-pack-ledger)，并继续跟着上游升级。
 适用于 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等支持 [Agent Skills](https://agentskills.io) 的工具。
 
 ## 里面有什么
 
 | 技能 | 作用 | 触发 |
 | --- | --- | --- |
-| [`paseo-owner`](../skills/paseo-owner/SKILL.md) | 仓库所有者：在 [Paseo](https://paseo.sh) 里把一批任务从成形推进到合入，含任务书、切票、按 Agent profile 派实现与评审、返工、批末验收与复盘 | 说“作为仓库所有者推进” |
-| [`setup-owner-stack`](../skills/setup-owner-stack/SKILL.md) | 把[共用工程约定](../skills/setup-owner-stack/core.md)装进各家 agent 的全局规则文件 | 输入 `/setup-owner-stack` |
-| pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；原则另由 `paseo-owner` 在成形、派单、读回报时[点名](../skills/paseo-owner/principles.md) |
+| [`owner-mode`](../skills/owner-mode/SKILL.md) | 仓库所有者：确认一批任务的目标与授权，组织实现和独立评审，按实际结果验收与交接 | 说“作为仓库所有者推进” |
+| [`setup-owner-stack`](../skills/setup-owner-stack/SKILL.md) | 设置协作平台或把[共用工程约定](../skills/setup-owner-stack/core.md)装进各家 agent 的全局规则文件 | 输入 `/setup-owner-stack` |
+| pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
+负责人、所有者、派单、轮次、收据这些协作用词的含义见[术语表](../GLOSSARY.md)。
 
 自有技能用中文写成。
-`paseo-owner` 需要装好 Paseo 并配好 Agent profile，至少一个用于实现、一个另一家厂商的用于评审；其余技能不依赖 Paseo。
+`owner-mode` 的派单只需准备一边：Paseo 用 Agent Profile，Rex 用 rex-pack worker 和可选的 Playbook。
+独立评审另开上下文，按风险和授权选择模型。
 
 ## 安装
 
@@ -35,10 +37,32 @@ npx skills update                         # 以后更新
 
 其他能从 GitHub 仓库安装 Agent Skills 的工具同样可用。
 
+### 首装与切换
+
+选择 `owner-mode` 和 `setup-owner-stack`，两端官方技能可以共存，由用户在客户端管理。
+原先用安装工具装了 `paseo-owner` 的，先核实新技能可用，再用原工具移除旧技能；开发软链更新后重跑 `stack.py link`。
+旧 `.paseo-owner/` 批次留在原处，续批仍核对原 Paseo 任务。
+
+```text
+/setup-owner-stack status
+/setup-owner-stack init rex
+/setup-owner-stack use rex
+/setup-owner-stack use paseo
+/owner-mode 这批用 Rex，作为仓库所有者推进 #123
+/setup-owner-stack reset
+```
+
+`init` 先预览，确认后才安装；`use` 和 `reset` 只设置或清除所有工程共用的默认平台，不同步规则、不启停插件、不迁移在途任务。
+旧的仓库级 `ownerStack.platform` 不再生效，也不会被删除。
+续批看原绑定，新批按本批明示、全局默认、唯一可信宿主的顺序选择，不明确时先问。
+详见[安装与撤销](../skills/setup-owner-stack/references/install.md)。
+在 Rex 里启用[会话面板快捷键](../plugins/rex-session-panel/README.md)后，按 `⇧⌘J` 就能查看各工作区的子会话、报告和 CI。
+Paseo 另有可选的[工作树归组插件](../plugins/paseo-worktree-project/README.md)。
+
 ### 装共用约定
 
 共用约定是执行者一侧的默认做法，共十条：授权范围内自己定、越界才停下，交付时给出可核对的证据。
-`paseo-owner` 的派单默认执行者已经读到它，所以派单里不再复述。
+派单仍须独立写明本票的授权边界和验收要求。
 它是可选的，装之前先读一遍[正文](../skills/setup-owner-stack/core.md)。
 
 装好 `setup-owner-stack` 技能后，在任意一家 agent 里输入：
@@ -68,6 +92,7 @@ python3 .github/scripts/stack.py update        # 以后更新：拉取、补链�
 - 克隆当前检出的分支就是各家 agent 读到的版本，所以克隆留在 `main`，改动在单独的工作树里做：`git worktree add ../owner-stack-dev -b <分支>`。
 - `python3 .github/scripts/stack.py status` 看软链现状，`unlink` 撤销，`link claude codex` 只链指定的几家。
 - 提交前运行 `python3 .github/scripts/stack.py check` 和 `python3 .github/scripts/test_sync.py`。
+- 平台与插件回归运行 `python3 .github/scripts/test_owner.py` 和 `node --test .github/scripts/test_worktree.mjs`（Node 24 以上）。
 
 ## 与上游的关系
 

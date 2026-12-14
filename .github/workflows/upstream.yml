@@ -22,6 +22,9 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
 
       - name: 把上游的 main 推到 pstack 分支
         id: fetch
@@ -75,7 +78,9 @@ jobs:
           } >> "$BODY"
           for step in "边界:python3 .github/scripts/stack.py check" \
                       "Codex 标记:python3 mirror-assets/codex-policy.py --check" \
-                      "规则同步脚本:python3 .github/scripts/test_sync.py"; do
+                      "规则同步脚本:python3 .github/scripts/test_sync.py" \
+                      "协作平台:python3 .github/scripts/test_owner.py" \
+                      "工作树归组:node --test .github/scripts/test_worktree.mjs"; do
             label=${step%%:*}
             if output=$(${step#*:} 2>&1); then
               printf -- '- %s：通过\n\n```\n%s\n```\n' "$label" "$output" >> "$BODY"
