@@ -43,15 +43,18 @@ dofile("/path/to/owner-stack/plugins/rex-session-panel/init.lua").setup({
 | `↑` `↓` 或 `k` `j` | 选工作区或子会话 |
 | `Enter` | 选中子会话时跳到它的窗格，选中工作区时在浏览器打开 PR |
 | `Tab` 或 `1`-`4` | 切换任务、报告、动态、材料四页 |
-| `[` `]` | 报告页翻看其他轮，材料页选文件 |
+| `[` `]` | 报告页翻看其他轮，有材料时切换文件，选中的文件直接显示在列表下方 |
 | `PgUp` `PgDn` | 滚动下半部分 |
-| `o` | 打开当前页的文件（任务书、报告、选中的材料） |
+| `o` | 用应用打开当前页的文件（任务书、报告、选中的材料） |
 | `y` | 复制任务 ID，选中工作区时复制它的路径 |
 | `r` | 立刻重新查询 PR 和 CI |
 | `q` 或 `Esc` | 关闭 |
 
 ## 说明
 
+面板和 Rex 应用在同一台 Mac 上时，文件和 PR 由 macOS 直接打开，不需要 Remote Control。
+从另一台电脑连过来看时改走 `rex open`，需要在 Rex 的 Settings > General 打开 Remote Control。
+网页、PDF、图片、Markdown、CSV 和 Office 文档用默认应用打开，其他文件一律用文本编辑器打开，脚本不会被运行。
 PR 和 CI 通过 `gh`（origin 在 github.com）或 `glab`（其他地址）查询，每分钟刷新一次，本地状态每 2 秒刷新一次。
 只挂在 Gitee 上的 PR 不查，显示为没有 PR。
 没装或没登录这两个工具时，面板其余部分照常显示。
