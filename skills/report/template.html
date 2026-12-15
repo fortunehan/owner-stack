@@ -650,6 +650,11 @@ dl.def dd { margin: 0; color: var(--text-muted); }
   border: 1px solid var(--rule);
   white-space: nowrap;
 }
+/* On phones a long path or branch name in prose must wrap instead of widening
+   the page; table cells keep it whole because the table scrolls. */
+@media (max-width: 767px) {
+  :is(p, li, dd, blockquote) > code { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* Code blocks */
 .codeblock {
@@ -896,16 +901,19 @@ blockquote cite {
 .table-wrap {
   margin: var(--s-8) 0;
   position: relative;
-}
-@media (max-width: 767px) {
-  .table-wrap { overflow-x: auto; }
+  /* A table wider than the space it gets scrolls by itself, never the page. */
+  overflow-x: auto;
 }
 /* By default at ≥1280px tables breakout into the empty right rail.
    Opt out per-table with <table class="narrow">.
    Assumes no sidenote rendered at the same vertical span. */
 @media (min-width: 1280px) {
+  /* Fill the right rail; a table wider than that keeps growing into the free
+     space right of the layout (up to 50vw + half the 68ch column), then scrolls. */
   .table-wrap:not(:has(> table.narrow)):not(.narrow) {
-    margin-right: calc((240px + var(--s-12)) * -1);
+    width: max-content;
+    min-width: calc(100% + 240px + var(--s-12));
+    max-width: max(calc(100% + 240px + var(--s-12)), calc(50vw + 34ch - var(--s-12)));
   }
 }
 table {
@@ -1057,6 +1065,8 @@ figure.framed .zoomable:focus-visible {
 .lightbox__close svg { width: 16px; height: 16px; }
 
 /* Drop cap on the first paragraph of an article */
+/* Contain the floated letter so a short first paragraph cannot push it into a list. */
+.dropcap { display: flow-root; }
 .dropcap::first-letter {
   font-family: var(--font-body);
   font-size: 3.4em;

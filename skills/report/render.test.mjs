@@ -103,6 +103,12 @@ test('font stacks are system fonts with CJK fallbacks', () => {
   }
 });
 
+test('wide tables scroll inside their own box at every width', () => {
+  const rule = TEMPLATE.match(/\n\.table-wrap \{([^}]*)\}/);
+  assert.ok(rule, '.table-wrap base rule missing');
+  assert.match(rule[1], /overflow-x:\s*auto/);
+});
+
 // ---------- CJK anchors ----------
 
 test('CJK headings get ids that keep the characters, and the ToC links to them', () => {
