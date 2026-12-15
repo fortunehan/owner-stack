@@ -626,21 +626,20 @@ function renderToc(headings) {
 // ---------- main ----------
 
 function usage() {
-  console.error('Usage: node render.mjs <input.md> [output.html]');
+  console.error('Usage: node render.mjs <input.md> <output.html>');
 }
 
-const rawArgs = process.argv.slice(2);
-const flags = new Set();
-const positional = [];
-for (const a of rawArgs) {
-  if (a.startsWith('--')) flags.add(a);
-  else positional.push(a);
-}
-if (positional.length < 1) { usage(); process.exit(1); }
+const positional = process.argv.slice(2);
+if (positional.length !== 2) { usage(); process.exit(1); }
 
 const inputPath = path.resolve(positional[0]);
+const outputPath = path.resolve(positional[1]);
 if (!fs.existsSync(inputPath)) {
   console.error(`error: input file not found: ${inputPath}`);
+  process.exit(1);
+}
+if (outputPath === inputPath) {
+  console.error('error: output path must differ from the input Markdown file');
   process.exit(1);
 }
 
@@ -679,9 +678,6 @@ try {
 const tocHtml = renderToc(headings);
 
 const date = (meta.date || new Date().toISOString().slice(0, 10));
-const outputPath = positional[1]
-  ? path.resolve(positional[1])
-  : path.join(path.dirname(inputPath), `${slug(meta.title)}-${date}.html`);
 
 // title
 template = template.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);

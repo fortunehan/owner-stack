@@ -33,7 +33,7 @@ test('render rejects unknown status values', () => {
   });
   let err;
   try {
-    execFileSync('node', [RENDER, input], { encoding: 'utf8', stdio: 'pipe' });
+    execFileSync('node', [RENDER, input, input.replace(/\.md$/, '.html')], { encoding: 'utf8', stdio: 'pipe' });
   } catch (e) { err = e; }
   assert.ok(err, 'render should have exited non-zero');
   const stderr = (err.stderr || '') + (err.stdout || '');
@@ -49,7 +49,7 @@ test('render defaults missing status to draft and warns', () => {
     generated_by: 'node:test',
     date: '2026-05-12',
   });
-  const res = spawnSync('node', [RENDER, input], { encoding: 'utf8' });
+  const res = spawnSync('node', [RENDER, input, input.replace(/\.md$/, '.html')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `render should succeed; stderr=${res.stderr}`);
   assert.match(res.stderr, /defaulted status=draft/);
 });
