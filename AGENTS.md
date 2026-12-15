@@ -14,7 +14,7 @@
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
 跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准。
-fork 在 `owner-mode` 里只多了 `references/cross-repo.md`、`SKILL.md` 里引用它的一行，和 `scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；合并后保留它们，并回看这份参考是否还对得上 owner-mode 的新文本。
+fork 在 `owner-mode` 里只多了 `references/cross-repo.md`（其中纯调研批次交付 `report.md` 和 `report.html` 的那句）、`SKILL.md` 里引用它的一行、`references/craft.md` “你自己的时机”表里“写调研报告 → `report`”一行，和 `scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；合并后保留它们，并回看这份参考是否还对得上 owner-mode 的新文本。
 `batch.py` 冲突时以上游版本为底，重新加上 `--repo`：解析参数后、读工作树之前进入该目录，`record` 的相对 `--source` 先转成绝对路径。
 拿不准属于哪类时，开 PR。
 

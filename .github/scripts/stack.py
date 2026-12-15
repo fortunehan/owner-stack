@@ -24,7 +24,8 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["owner-mode", "setup-owner-stack"]
+OWN_SKILLS = ["owner-mode", "setup-owner-stack", "report"]
+EXPLICIT_SKILLS = {"setup-owner-stack", "report"}
 OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "plugins/paseo-worktree-project/", "plugins/owner-dependencies/"]
 OWN_FILES = {".gitmodules", "plugins/rex-pack", "AGENTS.md"}
 TRACK = "origin/pstack"
@@ -156,11 +157,11 @@ def check() -> int:
         header = front.splitlines()
         fields = {line.partition(": ")[0] for line in header[1:]}
         expected = {"name", "description"}
-        if name == "setup-owner-stack":
+        if name in EXPLICIT_SKILLS:
             expected.add("disable-model-invocation")
         if (not separator or not body.strip() or header[:1] != ["---"] or fields != expected or len(header) != len(expected) + 1
                 or f"name: {name}" not in header or not any(re.match(r"description: \S", line) for line in header)
-                or explicit_only(text) != (name == "setup-owner-stack")):
+                or explicit_only(text) != (name in EXPLICIT_SKILLS)):
             problems.append(f"自有技能的元数据或触发方式不符：{name}")
         for doc in skill_md.parent.rglob("*.md"):
             for target in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", doc.read_text(encoding="utf-8")):
@@ -182,9 +183,9 @@ def check() -> int:
         line for line in (ROOT / "skills/owner-mode/references/craft.md").read_text(encoding="utf-8").split("\n")
         if line.startswith("| ")
     )))
-    misplaced = sorted(craft - (set(repo_skills()) - set(OWN_SKILLS)) | {n for n in craft if n.startswith("principle-")})
+    misplaced = sorted(craft - (set(repo_skills()) - {"owner-mode", "setup-owner-stack"}) | {n for n in craft if n.startswith("principle-")})
     if misplaced:
-        problems.append("owner-mode/references/craft.md 点了仓库里没有的上游技能，或把原则放进了这张表：" + "、".join(misplaced))
+        problems.append("owner-mode/references/craft.md 点了仓库里没有的技能，或把原则放进了这张表：" + "、".join(misplaced))
 
     rows = sources()
     if not rows:

@@ -17,6 +17,7 @@
 | --- | --- | --- |
 | [`owner-mode`](../skills/owner-mode/SKILL.md) | 仓库所有者：确认一批任务的目标与授权，组织实现和独立评审，按实际结果验收与交接 | 说“作为仓库所有者推进” |
 | [`setup-owner-stack`](../skills/setup-owner-stack/SKILL.md) | 设置协作平台或把[共用工程约定](../skills/setup-owner-stack/core.md)装进各家 agent 的全局规则文件 | 输入 `/setup-owner-stack` |
+| [`report`](../skills/report/SKILL.md) | 把 Markdown 调研报告渲染成单文件 HTML：目录、中文锚点、嵌套列表、内嵌本地图片；取自 [Report-Skill](https://github.com/TheoRata/Report-Skill)，改动见 [SOURCE.md](../skills/report/SOURCE.md) | 输入 `/report`；`owner-mode` 写调研报告时按[手艺技能索引](../skills/owner-mode/references/craft.md)读它 |
 | pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md)，写文字、查回归、读数字等时机按需查[手艺技能索引](../skills/owner-mode/references/craft.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
