@@ -34,6 +34,9 @@ paseo plugin ls owner-worktree-project --home "$home" --json
 其他来源的 rex-pack 不接管，仍按上一条手动处理；回退到旧版时把启动器和技能链接指回保留的旧目录。
 回滚只移除确认属于本次的启动器、技能链接和预览列出的版本目录，保留任务、报告和用户配置。
 
+想让子会话按工作树分到后台 tab、主窗格不变窄，升级后运行 `rex-pack config set layout.checkoutTabs true`。
+这一项默认关闭；退回不认识它的旧版前先运行 `rex-pack config unset layout.checkoutTabs`，否则旧版会拒绝整份配置，所有命令都报错。
+
 在 Rex 终端运行 `rex-pack view --once` 可以核对当前会话的子会话和工作区。
 需要快捷键时，按[会话面板说明](https://github.com/lideming0815/owner-stack/blob/main/plugins/rex-session-panel/README.md)在 Rex 配置中加载插件，按 `⇧⌘J` 打开，按 `q` 关闭。
 `init rex` 不改 Rex 的按键配置。
