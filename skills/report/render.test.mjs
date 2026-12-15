@@ -245,6 +245,13 @@ test('without frontmatter the leading H1 becomes the title', () => {
   assert.match(r.html, /<html lang="zh-CN"/);
 });
 
+test('$-sequences in the report are copied literally, not as replacement patterns', () => {
+  const r = run("## A\n\nPrice $& and $' here.\n");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(article(r.html).includes('Price $&amp; and $&#39; here.'), 'article text altered');
+  assert.ok(r.html.includes("Price $& and $' here."), 'embedded source altered');
+});
+
 test('a paragraph that opens with inline code gets no drop cap', () => {
   const r = run('## 二\n\n`33510-13-android-je` 的提交。\n');
   assert.equal(r.status, 0, r.stderr);

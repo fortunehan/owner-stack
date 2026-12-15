@@ -1485,8 +1485,10 @@ First paragraph of the article body.
   const article = document.querySelector('.article');
   if (article) {
     const text = article.innerText || article.textContent || '';
-    const words = text.trim().split(/\s+/).length;
-    const minutes = Math.max(1, Math.round(words / 225));
+    // CJK text has no spaces: count its characters at ~400 per minute.
+    const cjk = (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length;
+    const words = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ').trim().split(/\s+/).filter(Boolean).length;
+    const minutes = Math.max(1, Math.round(words / 225 + cjk / 400));
     const rt = document.getElementById('reading-time');
     if (rt) rt.textContent = `~${minutes} min read`;
   }
@@ -1738,15 +1740,7 @@ First paragraph of the article body.
   /* ---------- Save as Markdown ---------- */
   function saveMarkdown() {
     const sourceEl = document.getElementById('source-md');
-    const titleEl = article.querySelector('h1');
-    const title = titleEl ? titleEl.textContent.trim() : 'report';
-    const slug = title.toLowerCase()
-      .replace(/['"]/g, '')
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 60);
-    const date = new Date().toISOString().slice(0, 10);
-    const filename = `${slug || 'report'}-${date}.md`;
+    const filename = (sourceEl && sourceEl.dataset.sourcePath) || 'report.md';
 
     // Prefer the live DOM whenever the user has edited; fall back to embedded source otherwise.
     let md;
