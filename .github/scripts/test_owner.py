@@ -241,6 +241,33 @@ class OwnerTest(unittest.TestCase):
             self.assertIsNone(files)
             self.assertIn('未知', shown)
 
+    def test_rex_receipt_closes_the_pane_it_collected(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            "cleanup job-A --done --if-reopenable $ROUND")
+                [ -s "$RECEIPT" ] || exit 9
+                echo "$CLOSED"; exit "$CODE";;
+            *) exit 2;; esac''')
+
+        def record(name, closed, code='0'):
+            path = self.repo / f'.owner-mode/one/{name}.json'
+            row = dict(id='job-A', status='done', workdir=str(self.repo), turn=None, command_id=name)
+            self.env.update(STATUS=json.dumps(dict(job=row)), ROUND=name, RECEIPT=str(path), CLOSED=closed, CODE=code)
+            shown = self.call(*batch, 'record', 'one', '--name', name, '--task', 'job-A')
+            self.assertEqual(json.loads(path.read_text())['raw'], 'report\n')
+            return shown
+
+        self.assertIn('窗格已收起', record('closed', '[{"pane":"closed","reason":null}]'))
+        kept = record('kept', '[{"pane":"none","reason":"worker pane is focused"}]')
+        self.assertIn('窗格没有收起：worker pane is focused', kept)
+        unsure = record('unsure', '[{"pane":"unconfirmed","reason":"Rex is unreachable"}]', '1')
+        self.assertIn('窗格没有收起：Rex is unreachable', unsure)
+        # 旧版 rex-pack 不认这个参数：收据照收，只说没收起。
+        self.assertIn('窗格没有收起', record('old', '', '2'))
+
     def test_show_lists_the_state_nobody_wrote_down(self):
         batch = (sys.executable, TOOLS / 'batch.py')
         work = self.home / 'ticket'
