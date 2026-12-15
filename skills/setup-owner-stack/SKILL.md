@@ -1,6 +1,6 @@
 ---
 name: setup-owner-stack
-description: 仅显式调用。无参数同步共用工程约定；status 查看环境，init 准备 Paseo 或 Rex，use 和 reset 设置或清除新批次的平台偏好。
+description: 仅显式调用。无参数同步共用工程约定，personal 只同步个人约定；status 查看环境，init 准备 Paseo 或 Rex，use 和 reset 设置或清除新批次的平台偏好。
 disable-model-invocation: true
 ---
 
@@ -9,9 +9,15 @@ disable-model-invocation: true
 需要 Python 3.9 以上。
 只咨询时解释，不改配置；客户端技能、Hook、模型登录和主机信任由用户管理。
 
+## 参数 personal：只同步个人约定
+
+协作约定只放在执行者 profile 里、不进全局规则文件时用它。
+按“无参数：同步共用约定”一节的步骤做，命令换成 `sync.py personal check` 和 `sync.py personal`；标记段里只写 `~/.agents/rules/personal.md`，原有的共用约定会被换掉。
+文件不存在时脚本不改任何文件，告诉用户先写好它。
+
 ## 有参数：协作平台
 
-运行 `python3 <技能目录>/scripts/setup.py <参数>`，用[设置脚本](scripts/setup.py)执行对应操作，结束后返回，不运行 `sync.py`。
+`personal` 以外的参数，运行 `python3 <技能目录>/scripts/setup.py <参数>`，用[设置脚本](scripts/setup.py)执行对应操作，结束后返回，不运行 `sync.py`。
 
 - `status` 只读显示新批偏好及来源、工具路径、连接和可选插件状态，不能证明当前会话有角色、权限或正确的派单目标。
 - `init paseo` 或 `init rex` 只检查选中平台，按[安装说明](references/install.md)列出缺口、来源、作用范围和撤销方式。
