@@ -109,7 +109,7 @@ test('CJK headings get ids that keep the characters, and the ToC links to them',
   const r = run('## 一、结论\n\nA.\n\n### 3.1 总表\n\nB.\n\n## 二、起因样本\n\nC.\n');
   assert.equal(r.status, 0, r.stderr);
   const hrefs = tocHrefs(r.html);
-  assert.deepEqual(hrefs, ['一结论', '3-1-总表', '二起因样本']);
+  assert.deepEqual(hrefs, ['一结论', '31-总表', '二起因样本']);
   for (const id of hrefs) assert.ok(ids(r.html).includes(id), `no element with id ${id}`);
 });
 

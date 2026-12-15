@@ -50,12 +50,34 @@ function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
 }
 
+// GitHub-style: drop punctuation, keep any Unicode letter or digit (CJK included).
 function slug(s) {
-  return String(s).toLowerCase()
-    .replace(/[`~!@#$%^&*()+={}\[\]|\\:;"'<>,.?\/]/g, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 80);
+  const base = String(s).normalize('NFKC').toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}\s_-]/gu, '')
+    .trim()
+    .replace(/[\s_-]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return Array.from(base).slice(0, 80).join('').replace(/-+$/, '');
+}
+
+function idAllocator(reserved) {
+  const used = new Set(reserved);
+  return (text) => {
+    const base = slug(text) || 'section';
+    let id = base;
+    for (let n = 2; used.has(id); n++) id = `${base}-${n}`;
+    used.add(id);
+    return id;
+  };
+}
+
+// Ids the page owns outside the rendered body: template chrome plus footnotes.
+function reservedIds(template, tokens) {
+  const shell = template.replace(/<!-- BEGIN: (ARTICLE BODY|FOOTNOTES|SOURCES|GLOSSARY)[\s\S]*?<!-- END: \1 -->/g, '');
+  const ids = [...shell.matchAll(/\sid="([^"]+)"/g)].map(m => m[1]);
+  ids.push('footnotes', 'footnotes-section');
+  for (const t of tokens) if (t.type === 'fnDef') ids.push(`fn${slug(t.num)}`, `fnref${slug(t.num)}`);
+  return ids;
 }
 
 // ---------- frontmatter ----------
@@ -199,8 +221,7 @@ function renderCallout(tag, body) {
   </blockquote>`;
 }
 
-function renderHeading(level, text) {
-  const id = slug(text);
+function renderHeading(level, text, id) {
   const anchor = `<a class="heading-anchor" href="#${id}" aria-label="Link to ${escapeHtml(text)}">#</a>`;
   if (level === 1) return { html: `<h1>${inline(text)}</h1>`, id, level };
   if (level === 4) return { html: `<h4>${inline(text)}</h4>`, id, level };
@@ -360,7 +381,7 @@ function tokenize(md) {
   return out;
 }
 
-function render(tokens) {
+function render(tokens, nextId) {
   const headings = [];
   let html = '';
   let dropCapApplied = false;
@@ -372,16 +393,15 @@ function render(tokens) {
     const t = tokens[i];
 
     if (t.type === 'heading') {
-      const h = renderHeading(t.level, t.text);
+      const id = t.level === 2 || t.level === 3 ? nextId(t.text) : '';
+      const h = renderHeading(t.level, t.text, id);
       if (t.level === 2) {
         if (inSection) html += '</section>';
-        const id = slug(t.text);
         html += `\n<section aria-labelledby="${id}">\n`;
         inSection = true;
         pendingSectionLede = true;
         headings.push({ level: 2, id, text: t.text });
       } else if (t.level === 3) {
-        const id = slug(t.text);
         headings.push({ level: 3, id, text: t.text, parent: headings.findLast(x => x.level === 2)?.id });
       }
       html += h.html;
@@ -548,9 +568,11 @@ if (meta.status === undefined || meta.status === '') {
   process.exit(1);
 }
 
+let template = fs.readFileSync(TEMPLATE_PATH, 'utf8');
+
 FN_USED.clear();
 const tokens = tokenize(body);
-const { html: articleHtml, headings } = render(tokens);
+const { html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(template, tokens)));
 const footnotesHtml = renderFootnotes(tokens);
 const tocHtml = renderToc(headings);
 
@@ -558,8 +580,6 @@ const date = (meta.date || new Date().toISOString().slice(0, 10));
 const outputPath = positional[1]
   ? path.resolve(positional[1])
   : path.join(path.dirname(inputPath), `${slug(meta.title)}-${date}.html`);
-
-let template = fs.readFileSync(TEMPLATE_PATH, 'utf8');
 
 // title
 template = template.replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
