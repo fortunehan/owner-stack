@@ -3,9 +3,10 @@
  * render.mjs — convert a Markdown report into a designed HTML report.
  *
  * Usage:
- *   node render.mjs <input.md> [output.html]
+ *   node render.mjs <input.md> <output.html>
  *
- * The input must start with a YAML frontmatter block:
+ * The input may start with a YAML frontmatter block; without a frontmatter
+ * title, a leading "# Title" line is the title:
  *
  *   ---
  *   title: ...
@@ -20,7 +21,7 @@
  * Supported Markdown:
  *   - # / ## / ### / #### headings (auto-ids, # anchor links)
  *   - paragraphs with **bold**, *italic*, `code`, [link](url), ==mark==, [^1]
- *   - ordered + unordered lists (one level of nesting)
+ *   - ordered + unordered lists, nested by indentation, with continuation paragraphs
  *   - tables (pipe syntax, header + separator + rows; align via : in separator)
  *   - fenced code blocks ```lang [path/to/file]
  *   - blockquotes; with leading [TAG] turns into a callout:
@@ -29,11 +30,11 @@
  *   - footnotes: [^1] in body, [^1]: text definitions
  *   - definition lists (term + ": " line)
  *   - horizontal rule (---)
- *   - images: ![caption](url) → framed + zoomable figure
+ *   - images: ![caption](url) → framed + zoomable figure; local files are inlined as data URIs
  *
  * Conventions:
  *   - The first italic-only paragraph immediately after an H2 becomes a section lede.
- *   - The first paragraph of the very first section gets a drop-cap.
+ *   - The first paragraph of the very first section gets a drop-cap if it opens with a letter.
  */
 
 import fs from 'node:fs';
@@ -744,10 +745,12 @@ fill(/<!-- BEGIN: FOOTNOTES[\s\S]*?<!-- END: FOOTNOTES -->/, footnotesHtml || ''
 fill(/<!-- BEGIN: SOURCES[\s\S]*?<!-- END: SOURCES -->/, '');
 fill(/<!-- BEGIN: GLOSSARY[\s\S]*?<!-- END: GLOSSARY -->/, '');
 
-// Embed source MD so "Save as MD" and extract.mjs can recover it.
+// Embed source MD so "Save as MD" and extract.mjs can recover it; a literal
+// </script> is written as <\/script> so it cannot close the element.
 const sourceBasename = path.basename(inputPath);
+const embedded = raw.replace(/<\/(script)/gi, '<\\/$1');
 fill(/<script id="source-md"[\s\S]*?<\/script>/,
-  `<script id="source-md" type="text/markdown" data-source-path="${escapeHtml(sourceBasename)}">\n${raw}\n</script>`);
+  `<script id="source-md" type="text/markdown" data-source-path="${escapeHtml(sourceBasename)}">\n${embedded}\n</script>`);
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, template, 'utf8');

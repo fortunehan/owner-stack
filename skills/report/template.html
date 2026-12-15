@@ -1757,7 +1757,7 @@ First paragraph of the article body.
     if ((wasEdited || editEverEntered) && article) {
       md = domToMarkdown(article);
     } else if (sourceEl && sourceEl.textContent.trim()) {
-      md = sourceEl.textContent.replace(/^\n/, '');
+      md = sourceEl.textContent.replace(/^\n/, '').replace(/<\\\/(script)/gi, '</$1');
     } else {
       md = domToMarkdown(article);
     }

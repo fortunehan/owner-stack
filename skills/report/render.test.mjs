@@ -258,6 +258,18 @@ test('$-sequences in the report are copied literally, not as replacement pattern
   assert.ok(r.html.includes("Price $& and $' here."), 'embedded source altered');
 });
 
+test('a literal </script> in the source survives embedding and extract.mjs', () => {
+  const body = '## A\n\n```html\n<script>x()</script>\n```\n';
+  const r = run(body);
+  assert.equal(r.status, 0, r.stderr);
+  const scripts = [...r.html.matchAll(/<script id="source-md"[^>]*>([\s\S]*?)<\/script>/g)];
+  assert.match(scripts[0][1], /```\s*$/, 'embedded source was cut at the literal </script>');
+  const md = path.join(r.dir, 'back.md');
+  const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, md], { encoding: 'utf8' });
+  assert.equal(x.status, 0, x.stderr);
+  assert.equal(fs.readFileSync(md, 'utf8'), (FRONTMATTER + body).trim() + '\n');
+});
+
 test('a paragraph that opens with inline code gets no drop cap', () => {
   const r = run('## 二\n\n`33510-13-android-je` 的提交。\n');
   assert.equal(r.status, 0, r.stderr);

@@ -43,7 +43,7 @@ if (!m) {
   process.exit(2);
 }
 
-const md = m[1].trim() + '\n';
+const md = m[1].replace(/<\\\/(script)/gi, '</$1').trim() + '\n';
 
 const outputPath = positional[1]
   ? path.resolve(positional[1])
