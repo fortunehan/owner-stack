@@ -101,6 +101,39 @@ function parseFrontmatter(text) {
   return { meta, body: m[2] };
 }
 
+// ---------- images ----------
+
+const IMAGE_TYPES = {
+  '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
+};
+
+class RenderError extends Error {}
+
+let imageBase = process.cwd();
+
+// Remote and data URLs pass through; local paths (relative to the Markdown
+// file) are inlined as data URIs so the HTML stays a single file.
+function imageSrc(src) {
+  if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) return src;
+  if (src.startsWith('#')) {
+    throw new RenderError(`image "${src}": #anchor placeholders are not supported; save the figure as a local .svg file and reference its path`);
+  }
+  if (/^[a-z][a-z0-9+.-]+:/i.test(src)) {
+    throw new RenderError(`image "${src}": unsupported URL scheme; use http(s) or a path relative to the Markdown file`);
+  }
+  const clean = src.replace(/[?#].*$/, '');
+  const type = IMAGE_TYPES[path.extname(clean).toLowerCase()];
+  if (!type) {
+    throw new RenderError(`image "${src}": unsupported type; local images must be ${Object.keys(IMAGE_TYPES).join(', ')}`);
+  }
+  const candidates = [clean];
+  try { candidates.push(decodeURI(clean)); } catch { /* keep the raw path */ }
+  const file = candidates.map(c => path.resolve(imageBase, c)).find(f => fs.existsSync(f) && fs.statSync(f).isFile());
+  if (!file) throw new RenderError(`image not found: ${path.resolve(imageBase, clean)} (referenced as "${src}")`);
+  return `data:${type};base64,${fs.readFileSync(file).toString('base64')}`;
+}
+
 // ---------- inline ----------
 
 const FN_USED = new Set();
@@ -123,7 +156,7 @@ function inline(text) {
 
   // 3. images: ![alt](url) — handled at block level for figures, but inline images become plain <img>
   text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) =>
-    stash(`<img src="${escapeHtml(src)}" alt="${escapeHtml(alt)}" loading="lazy">`));
+    stash(`<img src="${escapeHtml(imageSrc(src))}" alt="${escapeHtml(alt)}" data-origin="${escapeHtml(src)}" loading="lazy">`));
 
   // 4. links: [text](url)
   text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => {
@@ -526,10 +559,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'figure') {
-      const isAnchor = t.src.startsWith('#');
-      const inner = isAnchor
-        ? `<div class="placeholder" data-anchor="${escapeHtml(t.src)}" style="aspect-ratio: 2/1; display: flex; align-items: center; justify-content: center; color: var(--text-faint); font-family: var(--font-ui); font-size: 0.8125rem;">${escapeHtml(t.src)}</div>`
-        : `<img src="${escapeHtml(t.src)}" alt="${escapeHtml(t.caption)}" loading="lazy">`;
+      const inner = `<img src="${escapeHtml(imageSrc(t.src))}" alt="${escapeHtml(t.caption)}" data-origin="${escapeHtml(t.src)}" loading="lazy">`;
       html += `<figure class="framed">
         <div class="zoomable" tabindex="0" role="button" aria-label="Open image in viewer">${inner}</div>
         ${t.caption ? `<figcaption>${inline(t.caption)}</figcaption>` : ''}
@@ -635,9 +665,17 @@ if (meta.status === undefined || meta.status === '') {
 let template = fs.readFileSync(TEMPLATE_PATH, 'utf8');
 
 FN_USED.clear();
+imageBase = path.dirname(inputPath);
 const tokens = tokenize(body);
-const { html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(template, tokens)));
-const footnotesHtml = renderFootnotes(tokens);
+let articleHtml, headings, footnotesHtml;
+try {
+  ({ html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(template, tokens))));
+  footnotesHtml = renderFootnotes(tokens);
+} catch (err) {
+  if (!(err instanceof RenderError)) throw err;
+  console.error(`error: ${err.message}`);
+  process.exit(1);
+}
 const tocHtml = renderToc(headings);
 
 const date = (meta.date || new Date().toISOString().slice(0, 10));

@@ -2086,6 +2086,8 @@ First paragraph of the article body.
   function renderFigure(el) {
     const cap = el.querySelector('figcaption');
     const caption = cap ? cap.textContent.trim() : '';
+    const img = el.querySelector('img[data-origin]');
+    if (img) return `\n![${caption}](${img.dataset.origin})\n\n`;
     // Prefer the SVG <title> as the slug source — it's the chart's semantic name,
     // typically shorter than the figcaption, and matches the convention used in
     // the source markdown anchors. Fall back to the figcaption if absent.
