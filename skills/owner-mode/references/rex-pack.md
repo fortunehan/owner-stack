@@ -17,7 +17,7 @@ rex-pack result "$job" --keep
 
 用 `rex-pack view --session "$session" --once` 按工作区查看子会话、报告和 CI 概况。
 在 Rex 里启用会话面板快捷键后，按 `⇧⌘J` 也能查看。
-面板只读，仍用 `wait` 和 `status` 核实任务状态，用 `result` 收报告。
+仍用 `wait` 和 `status` 核实任务状态。
 
 默认在所有者已核实的工作区共享目录，执行者不碰 Git，所有者按授权提交。
 只在允许自动建分支、建树和执行者提交时才加 `--worktree`，它从当前提交出发并附加提交要求，不带未提交内容。
@@ -30,6 +30,6 @@ rex-pack result "$job" --keep
 `blocked`、`error`、超时和缺报告都需查原 job，等待中断仍用原 ID。
 执行者用自带的提问工具提问时，`wait` 返回 `blocked` 并列出问题；答案在任务书和本批授权内就用 `rex-pack answer "$job" "$request" --seq "$seq" "$text"` 答复，超出的转负责人。
 权限审批和保密答案只能由人在窗格里确认；Pi 的提问也在窗格里答。
-回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次，并列出这一轮改了哪些文件。
-返工用 `rex-pack send "$job" "$(cat "$rework")"`；需恢复时先核对原状态再决定是否 `resume`。
+回报只用原生报告，在 `send` 前按[收据说明](receipts.md)收下，脚本会核对轮次、列出改动，再收起能重开的窗格。
+返工用 `rex-pack send "$job" "$(cat "$rework")"`，窗格收起了也一样；需恢复时先核对原状态再决定是否 `resume`。
 按授权 `cleanup <job>` 只处理指定任务；`wt cleanup` 可能连分支一起删除，没有两项授权就不用。

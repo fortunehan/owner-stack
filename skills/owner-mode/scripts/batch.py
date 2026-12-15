@@ -110,6 +110,18 @@ def rex_report(task, work, current):
     return raw, dict(round=job['command_id'], turn=job['turn'], changed=changed_files(task, work))
 
 
+def close_pane(task, command):
+    """收据已存好才收起；收不起来只说原因，不影响收据。"""
+    done = subprocess.run(['rex-pack', 'cleanup', task, '--done', '--if-reopenable', command],
+                          capture_output=True, text=True)
+    try:
+        row = json.loads(done.stdout)[0]
+        pane, reason = row['pane'], row['reason']
+    except (ValueError, LookupError, TypeError):
+        pane, reason = None, done.stderr.strip() or f'rex-pack 退出 {done.returncode}'
+    print('窗格已收起，send 会接着原对话' if pane == 'closed' else f'窗格没有收起：{reason}')
+
+
 def receipts(current):
     """本脚本存下的收据；批次目录里的其他 JSON 不算，读不懂的也跳过。"""
     saved = {}
@@ -234,6 +246,8 @@ def main():
         if 'changed' in entry:
             files = entry['changed']
             print('本轮改动:', '未知，请自己核对差异' if files is None else ', '.join(files) or '无')
+        if 'round' in entry:
+            close_pane(args.task, entry['round'])
         if count > 1:
             print(f'这是该任务收下的第 {count} 份报告。还没收拢就先查历次修复共同依赖的前提，再决定改设计、换人或按授权拆出。')
 

@@ -13,8 +13,8 @@ from pathlib import Path
 KEY = 'ownerStack.platform'
 PLATFORMS = ('paseo', 'rex')
 PACK = 'https://github.com/lideming0815/rex-pack-ledger.git'
-PIN = 'ac2856392cf27d30207704118b5f3a5c0fe6940d'
-TREE = '3e2e601775a286f14c0def849279fda47c796fa0'
+PIN = '069f72ba372e992e469d500ff83ca48d1df8e1b3'
+TREE = '260098dd659b751b511668d2aa5ae1c7d6e1e3f4'
 PLUGIN = 'owner-worktree-project'
 
 
