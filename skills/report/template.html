@@ -1986,8 +1986,8 @@ First paragraph of the article body.
       case 'h6': return `\n###### ${inlineWalk(el).trim()}\n\n`;
       case 'p':  return `${inlineWalk(el).trim()}\n\n`;
       case 'pre': return `\n\`\`\`\n${el.textContent.trim()}\n\`\`\`\n\n`;
-      case 'ul': return Array.from(el.children).map(li => `- ${inlineWalk(li).trim()}`).join('\n') + '\n\n';
-      case 'ol': return Array.from(el.children).map((li, i) => `${i+1}. ${inlineWalk(li).trim()}`).join('\n') + '\n\n';
+      case 'ul':
+      case 'ol': return renderList(el) + '\n\n';
       case 'blockquote': {
         const inner = Array.from(el.childNodes).map(n => walkBlock(n, skip)).join('').trim();
         return inner.split('\n').map(l => l.length ? `> ${l}` : '>').join('\n') + '\n\n';
@@ -2004,6 +2004,29 @@ First paragraph of the article body.
       default:
         return Array.from(el.childNodes).map(n => walkBlock(n, skip)).join('');
     }
+  }
+
+  // Nested lists and block children are indented under the item's marker.
+  function renderList(listEl) {
+    const ordered = listEl.tagName === 'OL';
+    let n = parseInt(listEl.getAttribute('start') || '1', 10);
+    return Array.from(listEl.children).map(li => {
+      const marker = ordered ? `${n++}. ` : '- ';
+      const pad = ' '.repeat(marker.length);
+      const indent = text => text.split('\n').map(l => (l ? pad + l : l)).join('\n');
+      const lead = document.createElement('span');
+      let out = '';
+      li.childNodes.forEach(child => {
+        if (child.nodeType === 1 && /^(UL|OL)$/.test(child.tagName)) {
+          out += '\n' + indent(renderList(child));
+        } else if (child.nodeType === 1 && /^(P|DIV|PRE|BLOCKQUOTE|TABLE|FIGURE|DL)$/.test(child.tagName)) {
+          out += '\n\n' + indent(walkBlock(child, null).trim());
+        } else {
+          lead.appendChild(child.cloneNode(true));
+        }
+      });
+      return marker + inlineWalk(lead).trim() + out;
+    }).join('\n');
   }
 
   function renderCallout(el) {

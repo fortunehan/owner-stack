@@ -237,6 +237,92 @@ function stripItalic(line) {
   return line.trim().replace(/^[*_](.+)[*_]$/, '$1');
 }
 
+// ---------- lists ----------
+
+const LIST_MARKER = /^( *)([-*+]|\d{1,9}[.)])(?:( +)(.*))?$/;
+
+function expandTabs(line) {
+  return line.replace(/^\t+/, tabs => '    '.repeat(tabs.length));
+}
+
+function leadingSpaces(line) {
+  return line.match(/^ */)[0].length;
+}
+
+function listMarker(line) {
+  const m = expandTabs(line).match(LIST_MARKER);
+  if (!m) return null;
+  const indent = m[1].length;
+  const ordered = /^\d/.test(m[2]);
+  const pad = m[3] ? m[3].length : 1;
+  return {
+    indent,
+    ordered,
+    start: ordered ? parseInt(m[2], 10) : 1,
+    text: m[4] ?? '',
+    contentIndent: indent + m[2].length + (pad > 4 ? 1 : pad),
+  };
+}
+
+// A list runs while lines are blank, indented under the current item, or
+// sibling markers of the same kind. Sub-lists and continuation paragraphs
+// only need two spaces of indent, and blank lines never restart numbering.
+function parseList(lines, i) {
+  const first = listMarker(lines[i]);
+  const items = [];
+  while (i < lines.length) {
+    const marker = listMarker(lines[i]);
+    if (!marker || marker.ordered !== first.ordered || marker.indent >= first.indent + 2) break;
+    const nested = marker.indent + 2;
+    const body = [];
+    i++;
+    while (i < lines.length) {
+      const line = expandTabs(lines[i]);
+      if (/^\s*$/.test(line)) {
+        let j = i;
+        while (j < lines.length && /^\s*$/.test(lines[j])) j++;
+        if (j < lines.length && leadingSpaces(expandTabs(lines[j])) >= nested) {
+          while (i < j) { body.push(''); i++; }
+          continue;
+        }
+        break;
+      }
+      if (leadingSpaces(line) < nested) break;
+      body.push(line);
+      i++;
+    }
+    const indents = body.filter(l => l.trim()).map(leadingSpaces);
+    const dedent = Math.min(marker.contentIndent, ...indents);
+    const content = [marker.text, ...body.map(l => l.slice(Math.min(dedent, leadingSpaces(l))))];
+    items.push(tokenize(content.join('\n')));
+    let j = i;
+    while (j < lines.length && /^\s*$/.test(lines[j])) j++;
+    const next = j < lines.length ? listMarker(lines[j]) : null;
+    if (!next || next.ordered !== first.ordered || next.indent >= first.indent + 2) break;
+    i = j;
+  }
+  return { token: { type: 'list', ordered: first.ordered, start: first.start, items }, next: i };
+}
+
+function renderList(t, nextId) {
+  const tag = t.ordered ? 'ol' : 'ul';
+  const start = t.ordered && t.start !== 1 ? ` start="${t.start}"` : '';
+  const items = t.items.map(tokens => {
+    const [lead, ...rest] = tokens;
+    const head = lead && lead.type === 'p' ? inline(lead.text) : '';
+    const blocks = head ? rest : tokens;
+    return `<li>${head}${blocks.length ? render(blocks, nextId).html : ''}</li>`;
+  }).join('');
+  return `<${tag}${start}>${items}</${tag}>`;
+}
+
+// Lines that end a paragraph instead of continuing it.
+function startsBlock(line) {
+  return /^ {0,3}(#{1,6}\s|>|```|---+\s*$)/.test(line)
+    || /^!\[.*\]\(.*\)\s*$/.test(line)
+    || (listMarker(line)?.indent ?? 4) <= 3;
+}
+
 function tokenize(md) {
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
@@ -322,30 +408,12 @@ function tokenize(md) {
       continue;
     }
 
-    // unordered list
-    if (/^[-*]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^[-*]\s+/.test(lines[i])) {
-        let item = lines[i].replace(/^[-*]\s+/, '');
-        i++;
-        // Continuation lines (indented)
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i])) { item += ' ' + lines[i].trim(); i++; }
-        items.push(item);
-      }
-      out.push({ type: 'ul', items });
-      continue;
-    }
-
-    // ordered list
-    if (/^\d+\.\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\d+\.\s+/.test(lines[i])) {
-        let item = lines[i].replace(/^\d+\.\s+/, '');
-        i++;
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i])) { item += ' ' + lines[i].trim(); i++; }
-        items.push(item);
-      }
-      out.push({ type: 'ol', items });
+    // list (ordered or unordered, nested by indentation)
+    const marker = listMarker(line);
+    if (marker && marker.indent <= 3) {
+      const { token, next } = parseList(lines, i);
+      out.push(token);
+      i = next;
       continue;
     }
 
@@ -373,7 +441,7 @@ function tokenize(md) {
     // paragraph (consume until blank)
     const buf = [line];
     i++;
-    while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^[#>\-*\d]/.test(lines[i]) && !/^!\[.*\]\(.*\)\s*$/.test(lines[i]) && !/^```/.test(lines[i])) {
+    while (i < lines.length && !/^\s*$/.test(lines[i]) && !startsBlock(lines[i])) {
       buf.push(lines[i]); i++;
     }
     out.push({ type: 'p', text: buf.join(' ') });
@@ -429,12 +497,8 @@ function render(tokens, nextId) {
 
     pendingSectionLede = false;
 
-    if (t.type === 'ul') {
-      html += `<ul>${t.items.map(it => `<li>${inline(it)}</li>`).join('')}</ul>`;
-      continue;
-    }
-    if (t.type === 'ol') {
-      html += `<ol>${t.items.map(it => `<li>${inline(it)}</li>`).join('')}</ol>`;
+    if (t.type === 'list') {
+      html += renderList(t, nextId);
       continue;
     }
     if (t.type === 'hr') {
