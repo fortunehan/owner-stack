@@ -86,6 +86,31 @@ class SyncTest(unittest.TestCase):
         self.assertIn(self.core + "\n\n# 个人约定\n\n- 只属于我的一条\n" + END, text)
         self.assertEqual(self.run_sync("check").returncode, 0)
 
+    def test_personal_mode_replaces_the_full_section_with_personal_rules_only(self):
+        (self.home / ".claude").mkdir()
+        path = self.home / ".claude/CLAUDE.md"
+        original = "# 我的习惯\n"
+        path.write_text(original, encoding="utf-8")
+        (self.home / ".agents/rules").mkdir(parents=True)
+        (self.home / ".agents/rules/personal.md").write_text("# 个人约定\n\n- 只属于我的一条\n", encoding="utf-8")
+        self.assertEqual(self.run_sync().returncode, 0)
+        self.assertIn(self.core, path.read_text(encoding="utf-8"))
+
+        self.assertEqual(self.run_sync("personal", "check").returncode, 1)
+        self.assertEqual(self.run_sync("personal").returncode, 0)
+        text = path.read_text(encoding="utf-8")
+        self.assertNotIn(self.core, text)
+        self.assertIn("# 个人约定\n\n- 只属于我的一条\n" + END + "\n\n" + original, text)
+        self.assertEqual(self.run_sync("personal", "check").returncode, 0)
+        self.assertEqual(self.run_sync("check").returncode, 1)
+
+    def test_personal_mode_without_personal_rules_writes_nothing(self):
+        (self.home / ".codex").mkdir()
+        result = self.run_sync("personal")
+        self.assertEqual(result.returncode, 2, result.stdout)
+        self.assertIn("找不到", result.stdout)
+        self.assertFalse((self.home / ".codex/AGENTS.md").exists())
+
     def test_unpaired_marker_writes_nothing_anywhere(self):
         (self.home / ".claude").mkdir()
         (self.home / ".codex").mkdir()
