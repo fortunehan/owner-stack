@@ -369,6 +369,88 @@ test('relative links keep their href; script URLs are neutralised', () => {
   assert.doesNotMatch(a, /href="javascript:/);
 });
 
+// The browser drops leading/trailing C0 controls and spaces and every tab,
+// CR and LF before it reads the scheme; these must all come out harmless.
+const HOSTILE_LINKS = {
+  a1: 'javascript:alert(1)',
+  a2: 'JaVaScRiPt:alert(2)',
+  a3: ' javascript:alert(3)',
+  a4: 'java\tscript:alert(4)',
+  a5: 'javascript&#58;alert(5)',
+  a6: '&#106;avascript:alert(6)',
+  a7: 'data:text/html,x',
+  a8: 'vbscript:x',
+  a9: '\u0001javascript:alert(9)',
+  b1: '\u0000 \u001fjavascript:x',
+  b2: 'jav\tas\tcript:x',
+  b3: 'javascript:x\u0001 ',
+};
+
+function hrefs(html) {
+  return Object.fromEntries([...article(html).matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map(m => [m[2], m[1]]));
+}
+
+// What a browser will treat as the scheme of an href attribute value.
+function browserScheme(attr) {
+  const value = attr.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[e]));
+  const url = value.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  const m = url.match(/^([a-z][a-z0-9+.-]*):/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+test('hostile link schemes are neutralised however they are disguised', () => {
+  const body = Object.entries(HOSTILE_LINKS).map(([k, u]) => `[${k}](${u})`).join('\n\n');
+  const r = run('## A\n\n' + body + '\n');
+  assert.equal(r.status, 0, r.stderr);
+  const got = hrefs(r.html);
+  for (const k of Object.keys(HOSTILE_LINKS)) {
+    assert.ok(k in got, `${k} missing`);
+    assert.ok(['', 'http', 'https', 'mailto'].includes(browserScheme(got[k])), `${k} -> ${JSON.stringify(got[k])}`);
+  }
+  for (const k of ['a1', 'a2', 'a3', 'a4', 'a7', 'a8', 'a9', 'b1', 'b2', 'b3']) assert.equal(got[k], '#', k);
+});
+
+test('allowed links keep a scheme the browser reads the same way', () => {
+  const r = run('## A\n\n[h]( https://example.com/a )\n\n[m](MAILTO:x@example.com)\n\n[p](//example.com/x)\n\n[r](evidence/log.txt)\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(hrefs(r.html), { h: 'https://example.com/a', m: 'MAILTO:x@example.com', p: '//example.com/x', r: 'evidence/log.txt' });
+});
+
+test('remote image URLs go through the same scheme check', () => {
+  const ok = run('![x]( https://example.com/a.png)\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.html, /<img src="https:\/\/example\.com\/a\.png"/);
+  for (const u of [' javascript:alert(1)', 'java\tscript:x.png', '\u0001vbscript:x.svg']) {
+    const r = run(`![x](${u})\n`);
+    assert.notEqual(r.status, 0, `${JSON.stringify(u)} must be refused`);
+    assert.match(r.stderr, /unsupported URL scheme/);
+  }
+});
+
+// ---------- empty blocks ----------
+
+for (const [name, body] of Object.entries({
+  'an empty callout': '## A\n\n> [NOTE]\n',
+  'an empty footnote': '## A\n\n正文[^1]。\n\n[^1]:\n',
+  'an empty definition': '## A\n\n术语\n: \n',
+})) {
+  test(`${name} renders without crashing`, () => {
+    const r = run(body);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(fs.existsSync(r.output));
+  });
+}
+
+test('joining lines never glues two emphasis markers together', () => {
+  const r = run('## A\n\n这是*强调*\n*另一处*强调。\n\n这是_强调_\n_另一处_强调。\n\n这是**粗体**\n**另一处**粗体。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。'), 'asterisk italics');
+  assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。</p><p>这是<strong>'), 'underscore italics');
+  assert.ok(a.includes('这是<strong>粗体</strong> <strong>另一处</strong>粗体。'), 'bold');
+  assert.doesNotMatch(article(r.html).replace(/<[^>]+>/g, ''), /[*_]/);
+});
+
 // ---------- table pipes ----------
 
 test('pipes inside inline code or escaped as \\| stay in their cell', () => {

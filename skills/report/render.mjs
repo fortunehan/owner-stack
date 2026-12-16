@@ -113,18 +113,32 @@ class RenderError extends Error {}
 
 let imageBase = process.cwd();
 
+// Read a URL the way a browser does before it looks for a scheme: drop leading
+// and trailing C0 controls and spaces, and every tab, CR and LF. The cleaned
+// value is what gets written out, so the scheme judged here is the one the
+// browser sees.
+function parseUrl(raw) {
+  const url = String(raw).replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  const m = url.match(/^([a-z][a-z0-9+.-]*):/i);
+  return { url, scheme: m ? m[1].toLowerCase() : '' };
+}
+
+const LINK_SCHEMES = new Set(['http', 'https', 'mailto']);
+const IMAGE_SCHEMES = new Set(['http', 'https', 'data']);
+
 // Remote and data URLs pass through; local paths (relative to the Markdown
 // file) are inlined as data URIs so the HTML stays a single file. origin is
 // the path relative to the Markdown file, so no absolute path reaches the HTML.
 function imageSrc(src) {
-  if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) return { url: src, origin: src };
-  if (src.startsWith('#')) {
-    throw new RenderError(`image "${src}": #anchor placeholders are not supported; save the figure as a local .svg file and reference its path`);
-  }
-  if (/^[a-z][a-z0-9+.-]+:/i.test(src)) {
+  const { url, scheme } = parseUrl(src);
+  if (IMAGE_SCHEMES.has(scheme) || (!scheme && url.startsWith('//'))) return { url, origin: url };
+  if (scheme) {
     throw new RenderError(`image "${src}": unsupported URL scheme; use http(s) or a path relative to the Markdown file`);
   }
-  const clean = src.replace(/[?#].*$/, '');
+  if (url.startsWith('#')) {
+    throw new RenderError(`image "${src}": #anchor placeholders are not supported; save the figure as a local .svg file and reference its path`);
+  }
+  const clean = url.replace(/[?#].*$/, '');
   const type = IMAGE_TYPES[path.extname(clean).toLowerCase()];
   if (!type) {
     throw new RenderError(`image "${src}": unsupported type; local images must be ${Object.keys(IMAGE_TYPES).join(', ')}`);
@@ -144,11 +158,10 @@ function imgTag(src, alt) {
   return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" data-origin="${escapeHtml(origin)}" loading="lazy">`;
 }
 
-// Links without a scheme (relative paths, #anchors) keep their href; only
-// http(s) and mailto are allowed as schemes.
-function safeHref(u) {
-  const scheme = u.match(/^([a-z][a-z0-9+.-]*):/i);
-  return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? u : '#';
+// Links keep http(s), mailto, relative paths and #anchors; anything else is '#'.
+function safeHref(raw) {
+  const { url, scheme } = parseUrl(raw);
+  return !scheme || LINK_SCHEMES.has(scheme) ? url : '#';
 }
 
 const CJK_CHAR = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
@@ -163,12 +176,15 @@ const PUNCT_HEAD = HEAD(FULLWIDTH);
 
 // Soft line breaks become a space, except between two CJK characters or next
 // to full-width punctuation, where a space would show up in the text. CJK next
-// to Latin text keeps the space.
+// to Latin text keeps the space, and so do two emphasis markers that would
+// otherwise fuse into ** or __.
 function joinLines(lines) {
   return lines.map(l => l.trim()).filter(Boolean).reduce((out, line) => {
-    const tight = (CJK_TAIL.test(out) && CJK_HEAD.test(line)) || PUNCT_TAIL.test(out) || PUNCT_HEAD.test(line);
+    if (!out) return line;
+    const glued = /[*_]$/.test(out) && /^[*_]/.test(line);
+    const tight = !glued && ((CJK_TAIL.test(out) && CJK_HEAD.test(line)) || PUNCT_TAIL.test(out) || PUNCT_HEAD.test(line));
     return out + (tight ? '' : ' ') + line;
-  });
+  }, '');
 }
 
 // ---------- inline ----------
