@@ -1,0 +1,39 @@
+# 来源与改动
+
+本技能取自 [TheoRata/Report-Skill](https://github.com/TheoRata/Report-Skill) 的 `skills/report/`，提交 `ffb97c2ce0c2f44449c1bc4fb6ef6057a27d02ca`（2026-06-11），MIT 许可，原文见同目录的 `LICENSE`。
+本仓库里引入它的第一个提交是原样拷贝，之后的提交逐项记录改动，`git log -- skills/report` 可以逐条对照。
+
+## 保留
+
+- `render.mjs`、`template.html`、`extract.mjs`，按下面的清单改过。
+- 上游测试 `motion.test.mjs` 原样保留；`render-sweep.test.mjs` 只留两条 `status` 校验，调用时补上了必填的输出路径，断言不变。
+- `LICENSE`。
+
+## 删除
+
+- 审阅服务器与评论：`review.mjs`、`comments.mjs`、`review-summary.mjs`、`clean-comments.mjs`，以及 `comments.test.mjs`、`comment-popup.test.mjs`。
+- 报告索引与 Cmd-O 切换器：`build-index.mjs`、`index-template.html`、`build-index.test.mjs`、`template-overlay.test.mjs`，`render-sweep.test.mjs` 里的两条索引测试。
+- 模板里对应的样式、顶栏按钮（Index、Comment、Review、Reports）、评论横幅与侧栏、切换器、`report-index` 块和脚本。
+- 演示页 `example.html`，由 `examples/figure.md` 取代。
+- 渲染后自动起服务、打开浏览器，写 `index.json`、`index.html` 的行为。
+
+## 改动
+
+- 模板不再引用 Google Fonts，正文、界面、代码三套字体都用系统字体，中文回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
+- 标题锚点照 GitHub 的规则保留中文等任意文字和数字，保证非空且同一页内唯一，不与模板和脚注的 id 冲突。
+- 列表按缩进递归解析：有序、无序互相嵌套，列表项下的续行段落留在项内，项之间的空行不打断编号，起始编号写进 `<ol start>`。段落只在真正的块开头处结束。
+- 单独成行的本地图片以 data URI 内嵌；找不到、类型不支持、`#锚点` 占位和其他 URL 协议都报错退出，远程图片原样保留。
+- 输出路径改为必填，不再由标题和日期推导；目录不存在时创建，与输入相同时报错。
+- 没有 frontmatter 标题时取正文开头的 `# 标题`；`date` 未写时不显示；含汉字时 `<html lang="zh-CN">`，可用 `lang:` 覆盖。
+- 首段以代码或链接开头时不做首字下沉；首字下沉的段落包住浮动的大字，不再挤进后面的列表。
+- 模板替换改用函数，报告里的 `$&`、`$'` 原样保留。
+- 源码改为嵌在 `<textarea id="source-md" hidden>` 里，只转义 `&` 和 `<`，任何源文都不会提前结束嵌入块或吞掉页面脚本；`extract.mjs` 逐字节还原；浏览器里的另存为 Markdown 读的是 `textarea.value`，CRLF 会变成 LF、NUL 会变成 U+FFFD。
+- 代码着色改为对原文逐段切分、每段只转义一次，含 `'` 或 `#` 注释的代码不再显示成实体或标签碎片。
+- 段落、列表项、提示框、定义和脚注的软换行：两侧都是中文或一侧是全角标点时不加空格。
+- 链接文字里的行内代码和粗体正常渲染。链接和图片地址先按浏览器的做法清理（去首尾空白与控制字符、删 tab 和换行）再取协议：链接只放行 `http(s)`、`mailto`、`#锚点` 和相对路径，其余改成 `#`；图片放行 `http(s)` 和 `data:`，其余协议报错。输出清理后的地址。`//主机` 开头的链接和图片改写成 `https://主机`；反斜杠写的网络路径（`\\主机`、`/\主机`、`\/主机`）链接改成 `#`、图片报错，免得本地打开时解析成 `file://主机`。
+- 合并软换行时，单个 `*` 或 `_` 碰上同一个标记就保留空格，避免两个斜体粘成 `**`；两侧都是 `**` 或 `__` 的粗体照常紧挨着；空的提示框、脚注、定义不再让渲染崩溃。
+- 表格单元格里行内代码中的 `|` 和转义的 `\|` 不再拆成新列。
+- 图片的 `data-origin` 只写相对 Markdown 文件的路径。
+- 表格框在任何宽度下自己横向滚动，1280px 以上较宽的表格先向右展开；手机上正文里的长行内代码可以折行。整页不再横向滚动。
+- 阅读时间计入汉字数；另存为 Markdown 的文件名沿用源文件名；编辑模式导出时保留嵌套列表和图片路径。
+- 新增 `render.test.mjs` 覆盖以上各项，`examples/` 是图片内嵌样例。

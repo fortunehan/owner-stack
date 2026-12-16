@@ -1,0 +1,514 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const skillDir = path.dirname(fileURLToPath(import.meta.url));
+const RENDER = process.env.REPORT_RENDER ? path.resolve(process.env.REPORT_RENDER) : path.join(skillDir, 'render.mjs');
+const TEMPLATE = fs.readFileSync(path.join(path.dirname(RENDER), 'template.html'), 'utf8');
+
+const FRONTMATTER = '---\ntitle: Fixture\nsummary: Test.\ngenerated_by: node:test\ndate: 2026-12-16\nstatus: draft\n---\n\n';
+
+const PNG_1PX = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10"/></svg>';
+
+function run(body, { files = {}, args, frontmatter = FRONTMATTER, mdName = 'report.md', cwd } = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-render-'));
+  for (const [name, content] of Object.entries(files)) {
+    const file = path.join(dir, name);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
+  const input = path.join(dir, mdName);
+  fs.mkdirSync(path.dirname(input), { recursive: true });
+  fs.writeFileSync(input, frontmatter + body, 'utf8');
+  const output = path.join(dir, 'out.html');
+  const res = spawnSync('node', [RENDER, ...(args ? args(input, output, dir) : [input, output])], {
+    encoding: 'utf8',
+    cwd: cwd || os.tmpdir(),
+  });
+  const html = fs.existsSync(output) ? fs.readFileSync(output, 'utf8') : '';
+  return { ...res, dir, input, output, html };
+}
+
+function article(html) {
+  const m = html.match(/<article class="article">([\s\S]*?)<\/article>/);
+  assert.ok(m, 'article element missing');
+  return m[1]
+    .replace(/<textarea id="source-md"[\s\S]*?<\/textarea>/, '')
+    .replace(/ data-report-block-id="[^"]*"/g, '')
+    .replace(/>\s+</g, '><');
+}
+
+function ids(html) {
+  return [...html.replace(/<script[\s\S]*?<\/script>|<textarea[\s\S]*?<\/textarea>/g, '').matchAll(/\sid="([^"]*)"/g)].map(m => m[1]);
+}
+
+function tocHrefs(html) {
+  const toc = html.match(/<div class="toc" id="toc">([\s\S]*?)<\/div>/);
+  assert.ok(toc, 'toc missing');
+  return [...toc[1].matchAll(/<a class="toc__link" href="#([^"]*)"/g)].map(m => m[1]);
+}
+
+// ---------- review server, comments and report index are gone ----------
+
+test('render writes only the requested HTML file, no index.json or index.html', () => {
+  const r = run('## Section\n\nBody.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(fs.readdirSync(r.dir).sort(), ['out.html', 'report.md']);
+});
+
+test('render never starts a review server or opens a browser', () => {
+  const src = fs.readFileSync(RENDER, 'utf8');
+  assert.doesNotMatch(src, /node:child_process|node:net|review\.mjs/);
+});
+
+test('template carries no review, comment or report-switcher machinery', () => {
+  for (const needle of ['review-tray', 'review-rail', 'review-comment-toggle', 'review-mode-banner', 'report-comment',
+    'report-switcher', 'report-index', '/api/comments', '/api/source', 'index.html', 'data-review-mode']) {
+    assert.ok(!TEMPLATE.includes(needle), `template still mentions ${needle}`);
+  }
+});
+
+test('topbar keeps only the theme, edit and save buttons', () => {
+  const bar = TEMPLATE.match(/<div class="topbar">([\s\S]*?)\n<\/div>/);
+  assert.ok(bar, 'topbar missing');
+  const controls = [...bar[1].matchAll(/<(?:button|a)\b[^>]*\bid="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(controls, ['theme-toggle', 'edit-toggle', 'save-md']);
+});
+
+// ---------- system fonts, no external resources ----------
+
+test('rendered HTML references no external resources', () => {
+  const r = run('## Section\n\nBody with `code`.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.html, /<link\b[^>]*href=["']?(?:https?:)?\/\//i);
+  assert.doesNotMatch(r.html, /\bsrc=["']?(?:https?:)?\/\//i);
+  assert.doesNotMatch(r.html, /url\(\s*["']?(?:https?:)?\/\//i);
+  assert.doesNotMatch(r.html, /@import/i);
+});
+
+test('font stacks are system fonts with CJK fallbacks', () => {
+  for (const name of ['--font-body', '--font-ui', '--font-mono']) {
+    const m = TEMPLATE.match(new RegExp(`${name}:\\s*([^;]+);`));
+    assert.ok(m, `${name} missing`);
+    const stack = m[1];
+    assert.doesNotMatch(stack, /Newsreader|'Inter'|JetBrains Mono/, `${name} still names a web font`);
+    assert.match(stack, /PingFang SC/, `${name} lacks PingFang SC`);
+    assert.match(stack, /Microsoft YaHei/, `${name} lacks Microsoft YaHei`);
+    assert.match(stack, /Noto Sans CJK SC/, `${name} lacks Noto Sans CJK SC`);
+  }
+});
+
+test('wide tables scroll inside their own box at every width', () => {
+  const rule = TEMPLATE.match(/\n\.table-wrap \{([^}]*)\}/);
+  assert.ok(rule, '.table-wrap base rule missing');
+  assert.match(rule[1], /overflow-x:\s*auto/);
+});
+
+// ---------- CJK anchors ----------
+
+test('CJK headings get ids that keep the characters, and the ToC links to them', () => {
+  const r = run('## 一、结论\n\nA.\n\n### 3.1 总表\n\nB.\n\n## 二、起因样本\n\nC.\n');
+  assert.equal(r.status, 0, r.stderr);
+  const hrefs = tocHrefs(r.html);
+  assert.deepEqual(hrefs, ['一结论', '31-总表', '二起因样本']);
+  for (const id of hrefs) assert.ok(ids(r.html).includes(id), `no element with id ${id}`);
+});
+
+test('heading ids are non-empty and unique within the page', () => {
+  const r = run('## 背景\n\nA.\n\n### 背景\n\nB.\n\n## 背景\n\nC.\n\n## ？？？\n\nD.\n\n## toc\n\nE.\n\n## Footnotes\n\nF.[^1]\n\n[^1]: note\n');
+  assert.equal(r.status, 0, r.stderr);
+  const hrefs = tocHrefs(r.html);
+  assert.equal(hrefs.length, 6);
+  assert.ok(hrefs.every(Boolean), `empty id in ${hrefs}`);
+  const all = ids(r.html);
+  assert.equal(new Set(all).size, all.length, `duplicate ids: ${all}`);
+  for (const id of hrefs) assert.equal(all.filter(x => x === id).length, 1, `ToC target ${id} must exist exactly once`);
+});
+
+// ---------- nested lists ----------
+
+test('ordered list with two levels of nested sub-lists', () => {
+  const r = run('1. **A.** one\n   - B1\n     - deep\n   - B2\n2. two\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html),
+    /<ol><li><strong>A\.<\/strong> one<ul><li>B1<ul><li>deep<\/li><\/ul><\/li><li>B2<\/li><\/ul><\/li><li>two<\/li><\/ol>/);
+});
+
+test('unordered list with a nested ordered list', () => {
+  const r = run('- a\n  1. x\n  2. y\n- b\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /<ul><li>a<ol><li>x<\/li><li>y<\/li><\/ol><\/li><li>b<\/li><\/ul>/);
+});
+
+test('indented continuation paragraph stays inside its list item', () => {
+  const r = run('1. first\n   - sub\n\n   Trailing paragraph.\n2. second\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /<ol><li>first<ul><li>sub<\/li><\/ul><p>Trailing paragraph\.<\/p><\/li><li>second<\/li><\/ol>/);
+});
+
+test('blank lines between ordered items keep one list and its numbering', () => {
+  const r = run('3. a\n\n4. b\n\n5. c\n\nAfter.\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<ol start="3"><li>a<\/li><li>b<\/li><li>c<\/li><\/ol><p[^>]*>After\.<\/p>/);
+  assert.equal(a.match(/<ol/g).length, 1);
+});
+
+// ---------- image embedding ----------
+
+test('local SVG and raster images are embedded as data URIs inside a framed figure', () => {
+  const r = run('![风险分布](figs/risk.svg)\n\n![Photo](figs/a.png)\n', {
+    files: { 'figs/risk.svg': SVG, 'figs/a.png': PNG_1PX },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  const svg = a.match(/<figure class="framed"><div class="zoomable"[^>]*><img src="data:image\/svg\+xml;base64,([^"]+)" alt="风险分布"[^>]*><\/div><figcaption>风险分布<\/figcaption><\/figure>/);
+  assert.ok(svg, 'svg figure not embedded');
+  assert.equal(Buffer.from(svg[1], 'base64').toString('utf8'), SVG);
+  const png = a.match(/<img src="data:image\/png;base64,([^"]+)" alt="Photo"/);
+  assert.ok(png, 'png not embedded');
+  assert.deepEqual(Buffer.from(png[1], 'base64'), PNG_1PX);
+  assert.ok(!r.html.includes('src="figs/'), 'a local path leaked into the output');
+});
+
+test('every supported raster extension gets its MIME type', () => {
+  const cases = { 'a.jpg': 'image/jpeg', 'b.jpeg': 'image/jpeg', 'c.gif': 'image/gif', 'd.webp': 'image/webp', 'e.PNG': 'image/png' };
+  const body = Object.keys(cases).map(f => `![${f}](${f})\n`).join('\n');
+  const files = Object.fromEntries(Object.keys(cases).map(f => [f, PNG_1PX]));
+  const r = run(body, { files });
+  assert.equal(r.status, 0, r.stderr);
+  for (const [file, mime] of Object.entries(cases)) {
+    assert.ok(r.html.includes(`src="data:${mime};base64,`) && r.html.includes(`alt="${file}"`), `${file} not embedded as ${mime}`);
+  }
+});
+
+test('image paths resolve against the Markdown file, not the working directory', () => {
+  const r = run('![x](x.svg)\n', { mdName: 'nested/dir/report.md', files: { 'nested/dir/x.svg': SVG }, cwd: os.homedir() });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.html, /src="data:image\/svg\+xml;base64,/);
+});
+
+test('remote image URLs are left as they are', () => {
+  const r = run('![remote](https://example.com/a.png)\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /<img src="https:\/\/example\.com\/a\.png" alt="remote"/);
+});
+
+test('a missing local image fails the render and writes nothing', () => {
+  const r = run('![gone](figs/missing.svg)\n');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /missing\.svg/);
+  assert.ok(!fs.existsSync(r.output), 'output must not be written');
+});
+
+test('an unsupported local image type fails the render', () => {
+  const r = run('![doc](a.pdf)\n', { files: { 'a.pdf': 'x' } });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /a\.pdf/);
+});
+
+test('#anchor image placeholders are rejected with a pointer to local SVG files', () => {
+  const r = run('![chart](#chart-risk)\n');
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /#chart-risk/);
+  assert.match(r.stderr, /svg/i);
+});
+
+// ---------- output path ----------
+
+test('output path is required', () => {
+  const r = run('## A\n\nB.\n', { args: input => [input] });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Usage/);
+  assert.deepEqual(fs.readdirSync(r.dir), ['report.md']);
+});
+
+test('a missing output directory is created', () => {
+  const r = run('## A\n\nB.\n', { args: (input, _out, dir) => [input, path.join(dir, 'new', 'deeper', 'r.html')] });
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(fs.existsSync(path.join(r.dir, 'new', 'deeper', 'r.html')));
+});
+
+test('output path equal to the input is refused', () => {
+  const r = run('## A\n\nB.\n', { args: input => [input, input] });
+  assert.notEqual(r.status, 0);
+  assert.match(fs.readFileSync(r.input, 'utf8'), /^---\ntitle: Fixture/);
+});
+
+// ---------- Chinese reports without frontmatter ----------
+
+test('without frontmatter the leading H1 becomes the title', () => {
+  const r = run('# 网络错误调研\n\n日期：2026-12-14\n\n## 一、结论\n\n正文。\n', { frontmatter: '' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.html, /<title>网络错误调研<\/title>/);
+  assert.match(r.html, /<header class="article-header">[\s\S]*<h1>网络错误调研<\/h1>/);
+  assert.equal((article(r.html).match(/<h1/g) || []).length, 1, 'H1 must not repeat in the body');
+  assert.match(r.html, /<html lang="zh-CN"/);
+});
+
+// ---------- embedded source ----------
+
+function embedBlock(html) {
+  const m = html.match(/<textarea id="source-md"[^>]*>([\s\S]*?)<\/textarea>/);
+  assert.ok(m, 'embedded source block missing');
+  return m[1];
+}
+
+function embeddedSource(html) {
+  return embedBlock(html).replace(/^\n/, '').replace(/&(lt|amp);/g, (_, e) => (e === 'lt' ? '<' : '&'));
+}
+
+test('$-sequences in the report are copied literally, not as replacement patterns', () => {
+  const r = run("## A\n\nPrice $& and $' here.\n");
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(article(r.html).includes('Price $&amp; and $&#39; here.'), 'article text altered');
+  assert.ok(embeddedSource(r.html).includes("Price $& and $' here."), 'embedded source altered');
+});
+
+const ROUND_TRIP = {
+  'comment opener before a script tag': '# 注释\n\n正文提到 HTML 注释写法 `<!--` 与标签 `<script>`。\n\n## 一节\n\n内容。\n',
+  'literal escaped script end tag': '# t\n\n## A\n\n字面写法 `<\\/script>` 是 JS 里常见的转义。\n',
+  'raw script end tag in code': '# t\n\n## A\n\n```html\n<script>x()</script>\n```\n',
+  'textarea end tag and entities': '# t\n\n## A\n\n`</textarea>` 和 `&lt;` 与 `&amp;amp;`。\n',
+  'leading blank line and no trailing newline': '\n# t\n\n## A\n\nend',
+};
+
+for (const [name, md] of Object.entries(ROUND_TRIP)) {
+  test(`embedded source round-trips byte for byte: ${name}`, () => {
+    const r = run(md, { frontmatter: '' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!embedBlock(r.html).includes('<'), 'a raw < inside the embed can open or close markup');
+    assert.equal(embeddedSource(r.html), md);
+    const back = path.join(r.dir, 'back.md');
+    const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, back], { encoding: 'utf8' });
+    assert.equal(x.status, 0, x.stderr);
+    assert.equal(fs.readFileSync(back, 'utf8'), md);
+  });
+}
+
+test('Save as MD reads the embedded source without rewriting it', () => {
+  const save = TEMPLATE.match(/function saveMarkdown\(\) \{([\s\S]*?)\n  \}/);
+  assert.ok(save, 'saveMarkdown missing');
+  assert.match(save[1], /md = sourceEl\.value;/);
+});
+
+// ---------- code blocks ----------
+
+function codeTexts(html) {
+  return [...html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map(m => m[1]
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(lt|gt|quot|#39|amp);/g, (_, e) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' }[e])));
+}
+
+test('highlighted code shows exactly the source text', () => {
+  const blocks = {
+    js: "const s = 'hello'; // 注释\nlet n = 42;\n// full-line comment with \"quote\" and 'x'",
+    py: '# comment with "quote"\nx = "abc"\nif x in y: return None',
+    bash: "# 列表里的代码块\necho 'hi' \"$HOME\" 3",
+    yaml: "# note: 'a'\nkey: \"v\" # trailing",
+    sql: "-- c 'q'\nselect 'a' from t where n = 1",
+    '': '<b>plain</b> & "q"',
+  };
+  const body = Object.entries(blocks).map(([lang, code]) => '```' + lang + '\n' + code + '\n```\n').join('\n');
+  const r = run('## A\n\n' + body);
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), Object.values(blocks));
+  assert.doesNotMatch(article(r.html), /class=class|&amp;#39;|"tk-[a-z]+">"/);
+});
+
+// ---------- CJK line joins ----------
+
+test('soft line breaks add no space between CJK text or after full-width punctuation; elsewhere they do', () => {
+  const r = run('## A\n\n这是第一行中文，\n这是第二行中文。\nThen English\nwords and 中文\n继续 and\n中文 end.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /这是第一行中文，这是第二行中文。Then English words and 中文继续 and 中文 end\./);
+});
+
+test('CJK soft breaks are joined in list items, callouts, definitions and footnotes too', () => {
+  const r = run('## A\n\n- 列表第一行，\n  列表第二行。\n\n> [NOTE] 提示第一行，\n> 提示第二行。\n\n术语\n: 释义第一行，\n  释义第二行。\n\n正文[^1]。\n\n[^1]: 脚注第一行，\n    脚注第二行。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const html = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  for (const s of ['列表第一行，列表第二行。', '提示第一行，提示第二行。', '释义第一行，释义第二行。', '脚注第一行，脚注第二行。']) {
+    assert.ok(html.includes(s), `missing joined text: ${s}`);
+  }
+});
+
+test('the skill\'s own one-sentence-per-line SKILL.md renders without stray CJK spaces', () => {
+  const skillMd = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+  const r = run(skillMd, { frontmatter: '', files: { 'examples/risk-distribution.svg': SVG } });
+  assert.equal(r.status, 0, r.stderr);
+  const text = article(r.html).replace(/<code>[\s\S]*?<\/code>/g, 'X').replace(/<[^>]+>/g, '');
+  const cjk = '\\p{Script=Han}\\u3000-\\u303f\\uff00-\\uffef';
+  const stray = text.match(new RegExp(`[${cjk}] [${cjk}]|[\\u3000-\\u303f\\uff00-\\uffef] \\S`, 'gu')) || [];
+  assert.deepEqual(stray, []);
+});
+
+// ---------- links ----------
+
+test('link text keeps inline code and bold', () => {
+  const r = run('## A\n\n见 [`render.mjs`](https://example.com/render.mjs) 和 [**粗体链接**](https://example.com)。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.ok(!a.includes('\u0000'), 'NUL placeholder leaked');
+  assert.match(a, /<a href="https:\/\/example\.com\/render\.mjs"><code>render\.mjs<\/code><\/a>/);
+  assert.match(a, /<a href="https:\/\/example\.com"><strong>粗体链接<\/strong><\/a>/);
+});
+
+test('relative links keep their href; script URLs are neutralised', () => {
+  const r = run('## A\n\n[证据](evidence/log.txt)、[上级](../a.md#x)、[节](#a) 与 [坏](javascript:alert(1))。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<a href="evidence\/log\.txt">证据<\/a>/);
+  assert.match(a, /<a href="\.\.\/a\.md#x">上级<\/a>/);
+  assert.match(a, /<a href="#a">节<\/a>/);
+  assert.doesNotMatch(a, /href="javascript:/);
+});
+
+// The browser drops leading/trailing C0 controls and spaces and every tab,
+// CR and LF before it reads the scheme; these must all come out harmless.
+const HOSTILE_LINKS = {
+  a1: 'javascript:alert(1)',
+  a2: 'JaVaScRiPt:alert(2)',
+  a3: ' javascript:alert(3)',
+  a4: 'java\tscript:alert(4)',
+  a5: 'javascript&#58;alert(5)',
+  a6: '&#106;avascript:alert(6)',
+  a7: 'data:text/html,x',
+  a8: 'vbscript:x',
+  a9: '\u0001javascript:alert(9)',
+  b1: '\u0000 \u001fjavascript:x',
+  b2: 'jav\tas\tcript:x',
+  b3: 'javascript:x\u0001 ',
+};
+
+function hrefs(html) {
+  return Object.fromEntries([...article(html).matchAll(/<a href="([^"]*)">([^<]*)<\/a>/g)].map(m => [m[2], m[1]]));
+}
+
+// What a browser will treat as the scheme of an href attribute value.
+function browserScheme(attr) {
+  const value = attr.replace(/&(amp|lt|gt|quot|#39);/g, (_, e) => ({ amp: '&', lt: '<', gt: '>', quot: '"', '#39': "'" }[e]));
+  const url = value.replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  const m = url.match(/^([a-z][a-z0-9+.-]*):/i);
+  return m ? m[1].toLowerCase() : '';
+}
+
+test('hostile link schemes are neutralised however they are disguised', () => {
+  const body = Object.entries(HOSTILE_LINKS).map(([k, u]) => `[${k}](${u})`).join('\n\n');
+  const r = run('## A\n\n' + body + '\n');
+  assert.equal(r.status, 0, r.stderr);
+  const got = hrefs(r.html);
+  for (const k of Object.keys(HOSTILE_LINKS)) {
+    assert.ok(k in got, `${k} missing`);
+    assert.ok(['', 'http', 'https', 'mailto'].includes(browserScheme(got[k])), `${k} -> ${JSON.stringify(got[k])}`);
+  }
+  for (const k of ['a1', 'a2', 'a3', 'a4', 'a7', 'a8', 'a9', 'b1', 'b2', 'b3']) assert.equal(got[k], '#', k);
+});
+
+test('allowed links keep a scheme the browser reads the same way', () => {
+  const r = run('## A\n\n[h]( https://example.com/a )\n\n[m](MAILTO:x@example.com)\n\n[p](//example.com/x)\n\n[r](evidence/log.txt)\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(hrefs(r.html), { h: 'https://example.com/a', m: 'MAILTO:x@example.com', p: 'https://example.com/x', r: 'evidence/log.txt' });
+});
+
+// Opened from disk, //host and \\host resolve to file://host (SMB on Windows).
+test('network-path links become https or #', () => {
+  const r = run('## A\n\n[s]( //example.com/x)\n\n[u](\\\\evil.example\\share\\x)\n\n[v](/\\evil.example/x)\n\n[w](\\/evil.example/x)\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(hrefs(r.html), { s: 'https://example.com/x', u: '#', v: '#', w: '#' });
+});
+
+test('network-path images become https or fail the render', () => {
+  const ok = run('![x](//example.com/a.png)\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.html, /<img src="https:\/\/example\.com\/a\.png" alt="x" data-origin="https:\/\/example\.com\/a\.png"/);
+  for (const u of ['\\\\evil.example\\share\\x.png', '/\\evil.example/x.png', '\\/evil.example/x.png']) {
+    const r = run(`![x](${u})\n`);
+    assert.notEqual(r.status, 0, `${JSON.stringify(u)} must be refused`);
+    assert.match(r.stderr, /unsupported URL scheme/);
+    assert.ok(!fs.existsSync(r.output));
+  }
+});
+
+test('remote image URLs go through the same scheme check', () => {
+  const ok = run('![x]( https://example.com/a.png)\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.html, /<img src="https:\/\/example\.com\/a\.png"/);
+  for (const u of [' javascript:alert(1)', 'java\tscript:x.png', '\u0001vbscript:x.svg']) {
+    const r = run(`![x](${u})\n`);
+    assert.notEqual(r.status, 0, `${JSON.stringify(u)} must be refused`);
+    assert.match(r.stderr, /unsupported URL scheme/);
+  }
+});
+
+// ---------- empty blocks ----------
+
+for (const [name, body] of Object.entries({
+  'an empty callout': '## A\n\n> [NOTE]\n',
+  'an empty footnote': '## A\n\n正文[^1]。\n\n[^1]:\n',
+  'an empty definition': '## A\n\n术语\n: \n',
+})) {
+  test(`${name} renders without crashing`, () => {
+    const r = run(body);
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(fs.existsSync(r.output));
+  });
+}
+
+test('joining lines never glues two emphasis markers together', () => {
+  const r = run('## A\n\n这是*强调*\n*另一处*强调。\n\n这是_强调_\n_另一处_强调。\n\n这是**粗体**\n**另一处**粗体。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。'), 'asterisk italics');
+  assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。</p><p>这是<strong>'), 'underscore italics');
+  assert.doesNotMatch(article(r.html).replace(/<[^>]+>/g, ''), /[*_]/);
+});
+
+test('bold or __strong__ across a CJK line break stays tight', () => {
+  const r = run('## A\n\n这是**粗**\n**体**结束。\n\n这是__粗__\n__体__结束。\n\n这是**粗体**\n**另一处**粗体。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  assert.ok(a.includes('这是<strong>粗</strong><strong>体</strong>结束。'), '** bold');
+  assert.ok(a.includes('这是<strong>粗体</strong><strong>另一处</strong>粗体。'), 'longer bold');
+  assert.doesNotMatch(a, /这是__粗__ __体__/, '__ joined with a space');
+});
+
+// ---------- table pipes ----------
+
+test('pipes inside inline code or escaped as \\| stay in their cell', () => {
+  const r = run('## A\n\n| 命令 | 说明 |\n| --- | --- |\n| `a \\| b` | 管道 |\n| `grep x|y` | 行内代码里的管道 |\n| a \\| b | 转义 |\n');
+  assert.equal(r.status, 0, r.stderr);
+  const rows = [...article(r.html).matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(c => c[1]));
+  assert.deepEqual(rows, [
+    ['命令', '说明'],
+    ['<code>a | b</code>', '管道'],
+    ['<code>grep x|y</code>', '行内代码里的管道'],
+    ['a | b', '转义'],
+  ]);
+});
+
+// ---------- image origin ----------
+
+test('data-origin never carries an absolute path', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-origin-'));
+  fs.mkdirSync(path.join(dir, 'img'));
+  fs.mkdirSync(path.join(dir, 'doc'));
+  fs.writeFileSync(path.join(dir, 'img', 'x.svg'), SVG);
+  const abs = path.join(dir, 'img', 'x.svg');
+  fs.writeFileSync(path.join(dir, 'doc', 'report.md'), `${FRONTMATTER}![abs](${abs})\n\n![up](../img/x.svg)\n\n![here](../img/./x.svg)\n`);
+  const res = spawnSync('node', [RENDER, path.join(dir, 'doc', 'report.md'), path.join(dir, 'out.html')], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const origins = [...article(fs.readFileSync(path.join(dir, 'out.html'), 'utf8')).matchAll(/data-origin="([^"]*)"/g)].map(m => m[1]);
+  assert.deepEqual(origins, ['../img/x.svg', '../img/x.svg', '../img/x.svg']);
+});
+
+test('a paragraph that opens with inline code gets no drop cap', () => {
+  const r = run('## 二\n\n`33510-13-android-je` 的提交。\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(article(r.html), /class="dropcap"/);
+});

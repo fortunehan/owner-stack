@@ -26,6 +26,8 @@ jobs:
         with:
           node-version: 24
       - run: node --test .github/scripts/test_worktree.mjs
+      - name: report 技能的渲染器
+        run: node --test skills/report/*.test.mjs
       - name: 依赖插件的图逻辑
         run: node --test plugins/owner-dependencies/test/*.test.ts
       - name: 依赖插件的类型检查
