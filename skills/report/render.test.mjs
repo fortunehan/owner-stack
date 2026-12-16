@@ -38,13 +38,13 @@ function article(html) {
   const m = html.match(/<article class="article">([\s\S]*?)<\/article>/);
   assert.ok(m, 'article element missing');
   return m[1]
-    .replace(/<script id="source-md"[\s\S]*?<\/script>/, '')
+    .replace(/<textarea id="source-md"[\s\S]*?<\/textarea>/, '')
     .replace(/ data-report-block-id="[^"]*"/g, '')
     .replace(/>\s+</g, '><');
 }
 
 function ids(html) {
-  return [...html.replace(/<script[\s\S]*?<\/script>/g, '').matchAll(/\sid="([^"]*)"/g)].map(m => m[1]);
+  return [...html.replace(/<script[\s\S]*?<\/script>|<textarea[\s\S]*?<\/textarea>/g, '').matchAll(/\sid="([^"]*)"/g)].map(m => m[1]);
 }
 
 function tocHrefs(html) {
@@ -251,23 +251,151 @@ test('without frontmatter the leading H1 becomes the title', () => {
   assert.match(r.html, /<html lang="zh-CN"/);
 });
 
+// ---------- embedded source ----------
+
+function embedBlock(html) {
+  const m = html.match(/<textarea id="source-md"[^>]*>([\s\S]*?)<\/textarea>/);
+  assert.ok(m, 'embedded source block missing');
+  return m[1];
+}
+
+function embeddedSource(html) {
+  return embedBlock(html).replace(/^\n/, '').replace(/&(lt|amp);/g, (_, e) => (e === 'lt' ? '<' : '&'));
+}
+
 test('$-sequences in the report are copied literally, not as replacement patterns', () => {
   const r = run("## A\n\nPrice $& and $' here.\n");
   assert.equal(r.status, 0, r.stderr);
   assert.ok(article(r.html).includes('Price $&amp; and $&#39; here.'), 'article text altered');
-  assert.ok(r.html.includes("Price $& and $' here."), 'embedded source altered');
+  assert.ok(embeddedSource(r.html).includes("Price $& and $' here."), 'embedded source altered');
 });
 
-test('a literal </script> in the source survives embedding and extract.mjs', () => {
-  const body = '## A\n\n```html\n<script>x()</script>\n```\n';
-  const r = run(body);
+const ROUND_TRIP = {
+  'comment opener before a script tag': '# 注释\n\n正文提到 HTML 注释写法 `<!--` 与标签 `<script>`。\n\n## 一节\n\n内容。\n',
+  'literal escaped script end tag': '# t\n\n## A\n\n字面写法 `<\\/script>` 是 JS 里常见的转义。\n',
+  'raw script end tag in code': '# t\n\n## A\n\n```html\n<script>x()</script>\n```\n',
+  'textarea end tag and entities': '# t\n\n## A\n\n`</textarea>` 和 `&lt;` 与 `&amp;amp;`。\n',
+  'leading blank line and no trailing newline': '\n# t\n\n## A\n\nend',
+};
+
+for (const [name, md] of Object.entries(ROUND_TRIP)) {
+  test(`embedded source round-trips byte for byte: ${name}`, () => {
+    const r = run(md, { frontmatter: '' });
+    assert.equal(r.status, 0, r.stderr);
+    assert.ok(!embedBlock(r.html).includes('<'), 'a raw < inside the embed can open or close markup');
+    assert.equal(embeddedSource(r.html), md);
+    const back = path.join(r.dir, 'back.md');
+    const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, back], { encoding: 'utf8' });
+    assert.equal(x.status, 0, x.stderr);
+    assert.equal(fs.readFileSync(back, 'utf8'), md);
+  });
+}
+
+test('Save as MD reads the embedded source without rewriting it', () => {
+  const save = TEMPLATE.match(/function saveMarkdown\(\) \{([\s\S]*?)\n  \}/);
+  assert.ok(save, 'saveMarkdown missing');
+  assert.match(save[1], /md = sourceEl\.value;/);
+});
+
+// ---------- code blocks ----------
+
+function codeTexts(html) {
+  return [...html.matchAll(/<pre><code>([\s\S]*?)<\/code><\/pre>/g)].map(m => m[1]
+    .replace(/<[^>]+>/g, '')
+    .replace(/&(lt|gt|quot|#39|amp);/g, (_, e) => ({ lt: '<', gt: '>', quot: '"', '#39': "'", amp: '&' }[e])));
+}
+
+test('highlighted code shows exactly the source text', () => {
+  const blocks = {
+    js: "const s = 'hello'; // 注释\nlet n = 42;\n// full-line comment with \"quote\" and 'x'",
+    py: '# comment with "quote"\nx = "abc"\nif x in y: return None',
+    bash: "# 列表里的代码块\necho 'hi' \"$HOME\" 3",
+    yaml: "# note: 'a'\nkey: \"v\" # trailing",
+    sql: "-- c 'q'\nselect 'a' from t where n = 1",
+    '': '<b>plain</b> & "q"',
+  };
+  const body = Object.entries(blocks).map(([lang, code]) => '```' + lang + '\n' + code + '\n```\n').join('\n');
+  const r = run('## A\n\n' + body);
   assert.equal(r.status, 0, r.stderr);
-  const scripts = [...r.html.matchAll(/<script id="source-md"[^>]*>([\s\S]*?)<\/script>/g)];
-  assert.match(scripts[0][1], /```\s*$/, 'embedded source was cut at the literal </script>');
-  const md = path.join(r.dir, 'back.md');
-  const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, md], { encoding: 'utf8' });
-  assert.equal(x.status, 0, x.stderr);
-  assert.equal(fs.readFileSync(md, 'utf8'), (FRONTMATTER + body).trim() + '\n');
+  assert.deepEqual(codeTexts(r.html), Object.values(blocks));
+  assert.doesNotMatch(article(r.html), /class=class|&amp;#39;|"tk-[a-z]+">"/);
+});
+
+// ---------- CJK line joins ----------
+
+test('soft line breaks add no space between CJK text or after full-width punctuation; elsewhere they do', () => {
+  const r = run('## A\n\n这是第一行中文，\n这是第二行中文。\nThen English\nwords and 中文\n继续 and\n中文 end.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /这是第一行中文，这是第二行中文。Then English words and 中文继续 and 中文 end\./);
+});
+
+test('CJK soft breaks are joined in list items, callouts, definitions and footnotes too', () => {
+  const r = run('## A\n\n- 列表第一行，\n  列表第二行。\n\n> [NOTE] 提示第一行，\n> 提示第二行。\n\n术语\n: 释义第一行，\n  释义第二行。\n\n正文[^1]。\n\n[^1]: 脚注第一行，\n    脚注第二行。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const html = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  for (const s of ['列表第一行，列表第二行。', '提示第一行，提示第二行。', '释义第一行，释义第二行。', '脚注第一行，脚注第二行。']) {
+    assert.ok(html.includes(s), `missing joined text: ${s}`);
+  }
+});
+
+test('the skill\'s own one-sentence-per-line SKILL.md renders without stray CJK spaces', () => {
+  const skillMd = fs.readFileSync(path.join(skillDir, 'SKILL.md'), 'utf8');
+  const r = run(skillMd, { frontmatter: '', files: { 'examples/risk-distribution.svg': SVG } });
+  assert.equal(r.status, 0, r.stderr);
+  const text = article(r.html).replace(/<code>[\s\S]*?<\/code>/g, 'X').replace(/<[^>]+>/g, '');
+  const cjk = '\\p{Script=Han}\\u3000-\\u303f\\uff00-\\uffef';
+  const stray = text.match(new RegExp(`[${cjk}] [${cjk}]|[\\u3000-\\u303f\\uff00-\\uffef] \\S`, 'gu')) || [];
+  assert.deepEqual(stray, []);
+});
+
+// ---------- links ----------
+
+test('link text keeps inline code and bold', () => {
+  const r = run('## A\n\n见 [`render.mjs`](https://example.com/render.mjs) 和 [**粗体链接**](https://example.com)。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.ok(!a.includes('\u0000'), 'NUL placeholder leaked');
+  assert.match(a, /<a href="https:\/\/example\.com\/render\.mjs"><code>render\.mjs<\/code><\/a>/);
+  assert.match(a, /<a href="https:\/\/example\.com"><strong>粗体链接<\/strong><\/a>/);
+});
+
+test('relative links keep their href; script URLs are neutralised', () => {
+  const r = run('## A\n\n[证据](evidence/log.txt)、[上级](../a.md#x)、[节](#a) 与 [坏](javascript:alert(1))。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<a href="evidence\/log\.txt">证据<\/a>/);
+  assert.match(a, /<a href="\.\.\/a\.md#x">上级<\/a>/);
+  assert.match(a, /<a href="#a">节<\/a>/);
+  assert.doesNotMatch(a, /href="javascript:/);
+});
+
+// ---------- table pipes ----------
+
+test('pipes inside inline code or escaped as \\| stay in their cell', () => {
+  const r = run('## A\n\n| 命令 | 说明 |\n| --- | --- |\n| `a \\| b` | 管道 |\n| `grep x|y` | 行内代码里的管道 |\n| a \\| b | 转义 |\n');
+  assert.equal(r.status, 0, r.stderr);
+  const rows = [...article(r.html).matchAll(/<tr>([\s\S]*?)<\/tr>/g)].map(m => [...m[1].matchAll(/<t[hd][^>]*>([\s\S]*?)<\/t[hd]>/g)].map(c => c[1]));
+  assert.deepEqual(rows, [
+    ['命令', '说明'],
+    ['<code>a | b</code>', '管道'],
+    ['<code>grep x|y</code>', '行内代码里的管道'],
+    ['a | b', '转义'],
+  ]);
+});
+
+// ---------- image origin ----------
+
+test('data-origin never carries an absolute path', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-origin-'));
+  fs.mkdirSync(path.join(dir, 'img'));
+  fs.mkdirSync(path.join(dir, 'doc'));
+  fs.writeFileSync(path.join(dir, 'img', 'x.svg'), SVG);
+  const abs = path.join(dir, 'img', 'x.svg');
+  fs.writeFileSync(path.join(dir, 'doc', 'report.md'), `${FRONTMATTER}![abs](${abs})\n\n![up](../img/x.svg)\n\n![here](../img/./x.svg)\n`);
+  const res = spawnSync('node', [RENDER, path.join(dir, 'doc', 'report.md'), path.join(dir, 'out.html')], { encoding: 'utf8' });
+  assert.equal(res.status, 0, res.stderr);
+  const origins = [...article(fs.readFileSync(path.join(dir, 'out.html'), 'utf8')).matchAll(/data-origin="([^"]*)"/g)].map(m => m[1]);
+  assert.deepEqual(origins, ['../img/x.svg', '../img/x.svg', '../img/x.svg']);
 });
 
 test('a paragraph that opens with inline code gets no drop cap', () => {

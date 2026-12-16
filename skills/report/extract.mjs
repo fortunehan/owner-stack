@@ -3,7 +3,7 @@
  * extract.mjs — pull the embedded source Markdown out of a rendered HTML report.
  *
  * Every report rendered by render.mjs embeds its original Markdown source inside
- *   <script id="source-md" type="text/markdown"> ... </script>
+ *   <textarea id="source-md" hidden> ... </textarea>
  *
  * This script reads that block and writes it to a .md file, so the report can
  * be edited and re-rendered.
@@ -36,14 +36,15 @@ if (!fs.existsSync(inputPath)) {
 }
 
 const html = fs.readFileSync(inputPath, 'utf8');
-const m = html.match(/<script id="source-md"[^>]*>\s*([\s\S]*?)\s*<\/script>/);
+const m = html.match(/<textarea id="source-md"[^>]*>([\s\S]*?)<\/textarea>/);
 if (!m) {
-  console.error('error: no <script id="source-md"> block found in input HTML.');
+  console.error('error: no <textarea id="source-md"> block found in input HTML.');
   console.error('hint: this report may have been rendered without an embedded source, or hand-edited.');
   process.exit(2);
 }
 
-const md = m[1].replace(/<\\\/(script)/gi, '</$1').trim() + '\n';
+// render.mjs escapes only & and <, after a newline the HTML parser drops.
+const md = m[1].replace(/^\n/, '').replace(/&(lt|amp);/g, (_, e) => (e === 'lt' ? '<' : '&'));
 
 const outputPath = positional[1]
   ? path.resolve(positional[1])

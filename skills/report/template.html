@@ -1433,7 +1433,7 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
   </div>
 </div>
 
-<script id="source-md" type="text/markdown">
+<textarea id="source-md" hidden readonly autocomplete="off">
 ---
 title: {{TITLE}}
 generated_by: {{GENERATED_BY}}
@@ -1450,7 +1450,7 @@ tags: [{{TAGS}}]
 *Optional italic lede summarising this section.*
 
 First paragraph of the article body.
-</script>
+</textarea>
 
 <script>
 (() => {
@@ -1756,8 +1756,8 @@ First paragraph of the article body.
     let md;
     if ((wasEdited || editEverEntered) && article) {
       md = domToMarkdown(article);
-    } else if (sourceEl && sourceEl.textContent.trim()) {
-      md = sourceEl.textContent.replace(/^\n/, '').replace(/<\\\/(script)/gi, '</$1');
+    } else if (sourceEl && sourceEl.value.trim()) {
+      md = sourceEl.value;
     } else {
       md = domToMarkdown(article);
     }

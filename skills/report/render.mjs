@@ -114,9 +114,10 @@ class RenderError extends Error {}
 let imageBase = process.cwd();
 
 // Remote and data URLs pass through; local paths (relative to the Markdown
-// file) are inlined as data URIs so the HTML stays a single file.
+// file) are inlined as data URIs so the HTML stays a single file. origin is
+// the path relative to the Markdown file, so no absolute path reaches the HTML.
 function imageSrc(src) {
-  if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) return src;
+  if (/^(https?:)?\/\//i.test(src) || /^data:/i.test(src)) return { url: src, origin: src };
   if (src.startsWith('#')) {
     throw new RenderError(`image "${src}": #anchor placeholders are not supported; save the figure as a local .svg file and reference its path`);
   }
@@ -132,7 +133,42 @@ function imageSrc(src) {
   try { candidates.push(decodeURI(clean)); } catch { /* keep the raw path */ }
   const file = candidates.map(c => path.resolve(imageBase, c)).find(f => fs.existsSync(f) && fs.statSync(f).isFile());
   if (!file) throw new RenderError(`image not found: ${path.resolve(imageBase, clean)} (referenced as "${src}")`);
-  return `data:${type};base64,${fs.readFileSync(file).toString('base64')}`;
+  return {
+    url: `data:${type};base64,${fs.readFileSync(file).toString('base64')}`,
+    origin: path.relative(imageBase, file).split(path.sep).join('/'),
+  };
+}
+
+function imgTag(src, alt) {
+  const { url, origin } = imageSrc(src);
+  return `<img src="${escapeHtml(url)}" alt="${escapeHtml(alt)}" data-origin="${escapeHtml(origin)}" loading="lazy">`;
+}
+
+// Links without a scheme (relative paths, #anchors) keep their href; only
+// http(s) and mailto are allowed as schemes.
+function safeHref(u) {
+  const scheme = u.match(/^([a-z][a-z0-9+.-]*):/i);
+  return !scheme || /^(https?|mailto)$/i.test(scheme[1]) ? u : '#';
+}
+
+const CJK_CHAR = '\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}';
+const FULLWIDTH = '\\u3000-\\u303f\\uff00-\\uffef';
+const MARKS = '[*_`=~]*';
+const TAIL = cls => new RegExp(`[${cls}]${MARKS}$`, 'u');
+const HEAD = cls => new RegExp(`^${MARKS}[${cls}]`, 'u');
+const CJK_TAIL = TAIL(CJK_CHAR + FULLWIDTH);
+const CJK_HEAD = HEAD(CJK_CHAR + FULLWIDTH);
+const PUNCT_TAIL = TAIL(FULLWIDTH);
+const PUNCT_HEAD = HEAD(FULLWIDTH);
+
+// Soft line breaks become a space, except between two CJK characters or next
+// to full-width punctuation, where a space would show up in the text. CJK next
+// to Latin text keeps the space.
+function joinLines(lines) {
+  return lines.map(l => l.trim()).filter(Boolean).reduce((out, line) => {
+    const tight = (CJK_TAIL.test(out) && CJK_HEAD.test(line)) || PUNCT_TAIL.test(out) || PUNCT_HEAD.test(line);
+    return out + (tight ? '' : ' ') + line;
+  });
 }
 
 // ---------- inline ----------
@@ -156,25 +192,23 @@ function inline(text) {
   });
 
   // 3. images: ![alt](url) — handled at block level for figures, but inline images become plain <img>
-  text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) =>
-    stash(`<img src="${escapeHtml(imageSrc(src))}" alt="${escapeHtml(alt)}" data-origin="${escapeHtml(src)}" loading="lazy">`));
+  text = text.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, src) => stash(imgTag(src, alt)));
 
-  // 4. links: [text](url)
-  text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) => {
-    const safeU = /^(https?:|mailto:|#|\/)/.test(u) ? u : '#';
-    return stash(`<a href="${escapeHtml(safeU)}">${escapeHtml(t)}</a>`);
-  });
+  // 4. links: [text](url); the text gets the same formatting as the rest
+  text = text.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, t, u) =>
+    stash(`<a href="${escapeHtml(safeHref(u))}">${unstash(emphasis(t))}</a>`));
 
-  // 5. bold then italic (bold first because ** must precede *)
+  // 5–6. bold, italic, mark
+  return unstash(emphasis(text));
+}
+
+function emphasis(text) {
   text = escapeHtml(text);
+  // bold before italic because ** must precede *
   text = text.replace(/\*\*([^*]+?)\*\*/g, '<strong>$1</strong>');
   text = text.replace(/(^|[^\w*])\*([^*\n]+?)\*(?=[^\w*]|$)/g, '$1<em>$2</em>');
   text = text.replace(/(^|[^\w_])_([^_\n]+?)_(?=[^\w_]|$)/g, '$1<em>$2</em>');
-
-  // 6. mark
-  text = text.replace(/==([^=]+?)==/g, '<mark>$1</mark>');
-
-  return unstash(text);
+  return text.replace(/==([^=]+?)==/g, '<mark>$1</mark>');
 }
 
 // ---------- block tokenizer + renderer ----------
@@ -209,27 +243,42 @@ function copyButton() {
           </button>`;
 }
 
+// Keywords are a rough union of common languages; false positives are fine.
+const CODE_TOKEN = new RegExp([
+  /(['"`])(?:\\.|(?!\1)[^\\])*?\1/.source,
+  /\b(?:import|export|from|as|default|return|const|let|var|function|class|extends|new|this|super|if|else|for|while|do|switch|case|break|continue|try|catch|finally|throw|async|await|yield|public|private|protected|static|interface|type|enum|implements|namespace|module|package|def|lambda|None|True|False|nil|null|undefined|in|of|is|not|and|or|pass|with|raise|self|fn|impl|trait|use|mut|pub|where|select|join|on|insert|update|delete)\b/.source,
+  /\b\d+\.?\d*\b/.source,
+].join('|'), 'g');
+
+function commentPrefix(lang) {
+  if (/^(js|ts|tsx|jsx|java|c|cpp|css|scss|go|rs|php|swift|kt)/.test(lang)) return '//';
+  if (/^(py|sh|bash|yml|yaml|toml|rb|conf)/.test(lang)) return '#';
+  if (/^(sql|hs|lua)/.test(lang)) return '--';
+  return null;
+}
+
+// Tint one line from its raw text, escaping every piece exactly once.
+function highlightLine(line, prefix) {
+  const indent = line.match(/^\s*/)[0];
+  if (prefix && line.slice(indent.length).startsWith(prefix)) {
+    return `${indent}<span class="tk-com">${escapeHtml(line.slice(indent.length))}</span>`;
+  }
+  let out = '';
+  let last = 0;
+  for (const m of line.matchAll(CODE_TOKEN)) {
+    const cls = /^['"`]/.test(m[0]) ? 'tk-str' : /^\d/.test(m[0]) ? 'tk-num' : 'tk-kw';
+    out += escapeHtml(line.slice(last, m.index)) + `<span class="${cls}">${escapeHtml(m[0])}</span>`;
+    last = m.index + m[0].length;
+  }
+  return out + escapeHtml(line.slice(last));
+}
+
 // Render a code block; very lightweight syntax tinting via 3 tokens
 function renderCode(lang, filename, raw) {
   let body = escapeHtml(raw);
   if (lang) {
-    // comments (//, #, --) — full-line
-    body = body.split('\n').map(line => {
-      const m = line.match(/^(\s*)(\/\/.*|#.*|--.*)$/);
-      if (m && (lang.match(/^(js|ts|tsx|jsx|java|c|cpp|css|scss|go|rs|php|swift|kt)/) ? m[2].startsWith('//') :
-                lang.match(/^(py|sh|bash|yml|yaml|toml|rb|conf)/) ? m[2].startsWith('#') :
-                lang.match(/^(sql|hs|lua)/) ? m[2].startsWith('--') : false)) {
-        return `${m[1]}<span class="tk-com">${m[2]}</span>`;
-      }
-      return line;
-    }).join('\n');
-    // strings
-    body = body.replace(/(['"`])((?:\\.|(?!\1)[^\\])*?)\1/g, (_, q, s) => `<span class="tk-str">${q}${s}${q}</span>`);
-    // keywords (rough union covering common langs; intentional false-positives are fine)
-    const kws = /\b(import|export|from|as|default|return|const|let|var|function|class|extends|new|this|super|if|else|for|while|do|switch|case|break|continue|try|catch|finally|throw|async|await|yield|public|private|protected|static|interface|type|enum|implements|namespace|module|package|def|lambda|None|True|False|nil|null|undefined|in|of|is|not|and|or|pass|with|raise|self|fn|impl|trait|use|mut|pub|let|where|select|from|where|join|on|insert|update|delete)\b/g;
-    body = body.replace(kws, '<span class="tk-kw">$1</span>');
-    // numbers
-    body = body.replace(/\b(\d+\.?\d*)\b/g, '<span class="tk-num">$1</span>');
+    const prefix = commentPrefix(lang);
+    body = raw.split('\n').map(line => highlightLine(line, prefix)).join('\n');
   }
   const meta = `<div class="codeblock__meta">${lang ? `<span class="codeblock__lang">${escapeHtml(lang)}</span>` : ''}${copyButton()}</div>`;
   const header = (filename || lang)
@@ -350,6 +399,28 @@ function renderList(t, nextId) {
   return `<${tag}${start}>${items}</${tag}>`;
 }
 
+// Split a table row on | outside inline code; \| is a literal pipe anywhere.
+function splitTableRow(row) {
+  const s = row.trim().replace(/^\|/, '');
+  const cells = [];
+  let cell = '';
+  let tick = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '\\' && s[i + 1] === '|') { cell += '|'; i++; continue; }
+    if (s[i] === '`') {
+      const run = s.slice(i).match(/^`+/)[0];
+      tick = tick === 0 ? run.length : (run.length === tick ? 0 : tick);
+      cell += run;
+      i += run.length - 1;
+      continue;
+    }
+    if (s[i] === '|' && tick === 0) { cells.push(cell.trim()); cell = ''; continue; }
+    cell += s[i];
+  }
+  if (cell.trim() || cells.length === 0) cells.push(cell.trim());
+  return cells;
+}
+
 // Lines that end a paragraph instead of continuing it.
 function startsBlock(line) {
   return /^ {0,3}(#{1,6}\s|>|```|---+\s*$)/.test(line)
@@ -372,13 +443,13 @@ function tokenize(md) {
     const fnDef = line.match(/^\[\^([^\]]+)\]:\s*(.*)$/);
     if (fnDef) {
       const num = fnDef[1];
-      let body = fnDef[2];
+      const body = [fnDef[2]];
       i++;
       while (i < lines.length && /^\s+\S/.test(lines[i])) {
-        body += '\n' + lines[i].replace(/^\s+/, '');
+        body.push(lines[i]);
         i++;
       }
-      out.push({ type: 'fnDef', num, body });
+      out.push({ type: 'fnDef', num, body: joinLines(body) });
       continue;
     }
 
@@ -404,10 +475,7 @@ function tokenize(md) {
 
     // table — header line + separator
     if (line.includes('|') && i + 1 < lines.length && /^[\s|:\-]+$/.test(lines[i+1]) && lines[i+1].includes('-')) {
-      const splitRow = (row) => {
-        const trimmed = row.trim().replace(/^\||\|$/g, '');
-        return trimmed.split('|').map(c => c.trim());
-      };
+      const splitRow = splitTableRow;
       const header = splitRow(line);
       const sep = splitRow(lines[i+1]);
       const aligns = sep.map(s => {
@@ -435,7 +503,7 @@ function tokenize(md) {
       const joined = buf.join('\n').trim();
       const cm = joined.match(/^\[(\w+)\]\s*([\s\S]*)$/);
       if (cm && CALLOUT_TAGS[cm[1].toUpperCase()]) {
-        out.push({ type: 'callout', tag: cm[1].toUpperCase(), body: cm[2] });
+        out.push({ type: 'callout', tag: cm[1].toUpperCase(), body: joinLines(cm[2].split('\n')) });
       } else {
         out.push({ type: 'blockquote', body: joined });
       }
@@ -461,10 +529,10 @@ function tokenize(md) {
       while (i + 1 < lines.length && /^:\s+/.test(lines[i+1]) && !/^\s*$/.test(lines[i])) {
         const term = lines[i].trim();
         i++;
-        let dd = lines[i].replace(/^:\s+/, '');
+        const dd = [lines[i].replace(/^:\s+/, '')];
         i++;
-        while (i < lines.length && /^\s{2,}\S/.test(lines[i])) { dd += ' ' + lines[i].trim(); i++; }
-        pairs.push({ term, dd });
+        while (i < lines.length && /^\s{2,}\S/.test(lines[i])) { dd.push(lines[i]); i++; }
+        pairs.push({ term, dd: joinLines(dd) });
         // skip blank between pairs
         while (i < lines.length && /^\s*$/.test(lines[i])) i++;
       }
@@ -478,7 +546,7 @@ function tokenize(md) {
     while (i < lines.length && !/^\s*$/.test(lines[i]) && !startsBlock(lines[i])) {
       buf.push(lines[i]); i++;
     }
-    out.push({ type: 'p', text: buf.join(' ') });
+    out.push({ type: 'p', text: joinLines(buf) });
   }
   return out;
 }
@@ -561,7 +629,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'figure') {
-      const inner = `<img src="${escapeHtml(imageSrc(t.src))}" alt="${escapeHtml(t.caption)}" data-origin="${escapeHtml(t.src)}" loading="lazy">`;
+      const inner = imgTag(t.src, t.caption);
       html += `<figure class="framed">
         <div class="zoomable" tabindex="0" role="button" aria-label="Open image in viewer">${inner}</div>
         ${t.caption ? `<figcaption>${inline(t.caption)}</figcaption>` : ''}
@@ -745,12 +813,13 @@ fill(/<!-- BEGIN: FOOTNOTES[\s\S]*?<!-- END: FOOTNOTES -->/, footnotesHtml || ''
 fill(/<!-- BEGIN: SOURCES[\s\S]*?<!-- END: SOURCES -->/, '');
 fill(/<!-- BEGIN: GLOSSARY[\s\S]*?<!-- END: GLOSSARY -->/, '');
 
-// Embed source MD so "Save as MD" and extract.mjs can recover it; a literal
-// </script> is written as <\/script> so it cannot close the element.
+// Embed source MD so "Save as MD" and extract.mjs can recover it byte for
+// byte. In a textarea with & and < escaped, no source text can open or close
+// markup; the newline after the start tag is dropped by the HTML parser.
 const sourceBasename = path.basename(inputPath);
-const embedded = raw.replace(/<\/(script)/gi, '<\\/$1');
-fill(/<script id="source-md"[\s\S]*?<\/script>/,
-  `<script id="source-md" type="text/markdown" data-source-path="${escapeHtml(sourceBasename)}">\n${embedded}\n</script>`);
+const embedded = raw.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+fill(/<textarea id="source-md"[\s\S]*?<\/textarea>/,
+  `<textarea id="source-md" hidden readonly autocomplete="off" data-source-path="${escapeHtml(sourceBasename)}">\n${embedded}</textarea>`);
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, template, 'utf8');
