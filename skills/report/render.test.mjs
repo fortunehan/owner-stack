@@ -413,7 +413,26 @@ test('hostile link schemes are neutralised however they are disguised', () => {
 test('allowed links keep a scheme the browser reads the same way', () => {
   const r = run('## A\n\n[h]( https://example.com/a )\n\n[m](MAILTO:x@example.com)\n\n[p](//example.com/x)\n\n[r](evidence/log.txt)\n');
   assert.equal(r.status, 0, r.stderr);
-  assert.deepEqual(hrefs(r.html), { h: 'https://example.com/a', m: 'MAILTO:x@example.com', p: '//example.com/x', r: 'evidence/log.txt' });
+  assert.deepEqual(hrefs(r.html), { h: 'https://example.com/a', m: 'MAILTO:x@example.com', p: 'https://example.com/x', r: 'evidence/log.txt' });
+});
+
+// Opened from disk, //host and \\host resolve to file://host (SMB on Windows).
+test('network-path links become https or #', () => {
+  const r = run('## A\n\n[s]( //example.com/x)\n\n[u](\\\\evil.example\\share\\x)\n\n[v](/\\evil.example/x)\n\n[w](\\/evil.example/x)\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(hrefs(r.html), { s: 'https://example.com/x', u: '#', v: '#', w: '#' });
+});
+
+test('network-path images become https or fail the render', () => {
+  const ok = run('![x](//example.com/a.png)\n');
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.html, /<img src="https:\/\/example\.com\/a\.png" alt="x" data-origin="https:\/\/example\.com\/a\.png"/);
+  for (const u of ['\\\\evil.example\\share\\x.png', '/\\evil.example/x.png', '\\/evil.example/x.png']) {
+    const r = run(`![x](${u})\n`);
+    assert.notEqual(r.status, 0, `${JSON.stringify(u)} must be refused`);
+    assert.match(r.stderr, /unsupported URL scheme/);
+    assert.ok(!fs.existsSync(r.output));
+  }
 });
 
 test('remote image URLs go through the same scheme check', () => {
@@ -447,8 +466,16 @@ test('joining lines never glues two emphasis markers together', () => {
   const a = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
   assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。'), 'asterisk italics');
   assert.ok(a.includes('这是<em>强调</em> <em>另一处</em>强调。</p><p>这是<strong>'), 'underscore italics');
-  assert.ok(a.includes('这是<strong>粗体</strong> <strong>另一处</strong>粗体。'), 'bold');
   assert.doesNotMatch(article(r.html).replace(/<[^>]+>/g, ''), /[*_]/);
+});
+
+test('bold or __strong__ across a CJK line break stays tight', () => {
+  const r = run('## A\n\n这是**粗**\n**体**结束。\n\n这是__粗__\n__体__结束。\n\n这是**粗体**\n**另一处**粗体。\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = r.html.replace(/<textarea[\s\S]*?<\/textarea>/, '');
+  assert.ok(a.includes('这是<strong>粗</strong><strong>体</strong>结束。'), '** bold');
+  assert.ok(a.includes('这是<strong>粗体</strong><strong>另一处</strong>粗体。'), 'longer bold');
+  assert.doesNotMatch(a, /这是__粗__ __体__/, '__ joined with a space');
 });
 
 // ---------- table pipes ----------

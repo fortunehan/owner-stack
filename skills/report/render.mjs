@@ -116,9 +116,13 @@ let imageBase = process.cwd();
 // Read a URL the way a browser does before it looks for a scheme: drop leading
 // and trailing C0 controls and spaces, and every tab, CR and LF. The cleaned
 // value is what gets written out, so the scheme judged here is the one the
-// browser sees.
+// browser sees. A report opened from disk resolves //host and \\host against
+// file:, i.e. file://host (SMB on Windows): // becomes https://, and a network
+// path written with a backslash gets the scheme 'unc', which nothing allows.
 function parseUrl(raw) {
   const url = String(raw).replace(/^[\u0000- ]+|[\u0000- ]+$/g, '').replace(/[\t\n\r]/g, '');
+  if (url.startsWith('//')) return { url: `https:${url}`, scheme: 'https' };
+  if (/^[\\/][\\/]/.test(url)) return { url, scheme: 'unc' };
   const m = url.match(/^([a-z][a-z0-9+.-]*):/i);
   return { url, scheme: m ? m[1].toLowerCase() : '' };
 }
@@ -131,7 +135,7 @@ const IMAGE_SCHEMES = new Set(['http', 'https', 'data']);
 // the path relative to the Markdown file, so no absolute path reaches the HTML.
 function imageSrc(src) {
   const { url, scheme } = parseUrl(src);
-  if (IMAGE_SCHEMES.has(scheme) || (!scheme && url.startsWith('//'))) return { url, origin: url };
+  if (IMAGE_SCHEMES.has(scheme)) return { url, origin: url };
   if (scheme) {
     throw new RenderError(`image "${src}": unsupported URL scheme; use http(s) or a path relative to the Markdown file`);
   }
@@ -176,12 +180,20 @@ const PUNCT_HEAD = HEAD(FULLWIDTH);
 
 // Soft line breaks become a space, except between two CJK characters or next
 // to full-width punctuation, where a space would show up in the text. CJK next
-// to Latin text keeps the space, and so do two emphasis markers that would
-// otherwise fuse into ** or __.
+// to Latin text keeps the space, and so does a single * or _ meeting the same
+// marker, which would otherwise fuse into ** or __. Bold (** or __ on both
+// sides) joins tightly like any other CJK text.
+const LONE_TAIL = { '*': /(^|[^*])\*$/, _: /(^|[^_])_$/ };
+const LONE_HEAD = { '*': /^\*([^*]|$)/, _: /^_([^_]|$)/ };
+
+function fusesMarkers(out, line) {
+  return ['*', '_'].some(c => out.endsWith(c) && line.startsWith(c) && (LONE_TAIL[c].test(out) || LONE_HEAD[c].test(line)));
+}
+
 function joinLines(lines) {
   return lines.map(l => l.trim()).filter(Boolean).reduce((out, line) => {
     if (!out) return line;
-    const glued = /[*_]$/.test(out) && /^[*_]/.test(line);
+    const glued = fusesMarkers(out, line);
     const tight = !glued && ((CJK_TAIL.test(out) && CJK_HEAD.test(line)) || PUNCT_TAIL.test(out) || PUNCT_HEAD.test(line));
     return out + (tight ? '' : ' ') + line;
   }, '');
