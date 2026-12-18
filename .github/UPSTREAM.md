@@ -99,6 +99,6 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | `skills/poteto-mode/playbooks/feature.md` | `owner-mode/references/principles.md` 成形的切票行与新能力行 | 拆分骨架与并行工作，梳理状态与分支 |
 | `skills/poteto-mode/playbooks/prototype.md` | `owner-mode/assets/brief.md` 交付证据表“打样”行；`owner-mode/references/methods.md`“打样” | 交付决定而不是代码；草稿不进交付分支；多方案同页切换；观察即证据；选定方向另开票实现 |
 | `skills/poteto-mode/playbooks/visual-parity.md` | `owner-mode/assets/brief.md` 交付证据表“视觉等价”行；`owner-mode/references/methods.md`“视觉等价” | 先有基线才能声称等价；不改脚本和基线；逐像素比对，非零即失败 |
-| `skills/poteto-mode/playbooks/eval.md` | `owner-mode/assets/brief.md` 交付证据表“提示词或技能文本”行；`owner-mode/references/methods.md`“提示词与技能评测” | 预先定死设计；对照组与阴性对照；被测者不知情、他家模型匿名盲评；每组至少两次，波动内无结论；从会话记录核对 |
+| `skills/poteto-mode/playbooks/eval.md` | `owner-mode/assets/brief.md` 交付证据表“提示词、技能或模型配置”行；`owner-mode/references/methods.md`“提示词与技能评测” | 预先定死设计；对照组与阴性对照；被测者不知情、他家模型匿名盲评；独立重复且次数足以超出波动，波动内无结论；从会话记录核对，只读本票的记录 |
 
 从上游新取用一条做法时，在表里加一行。
