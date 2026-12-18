@@ -19,7 +19,7 @@
 
 ## 改动
 
-- 模板不再引用 Google Fonts，正文、界面、代码三套字体都用系统字体，中文回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
+- 模板不再引用 Google Fonts，正文和界面用系统默认字体（`system-ui`），代码用系统等宽字体，中文回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
 - 标题锚点照 GitHub 的规则保留中文等任意文字和数字，保证非空且同一页内唯一，不与模板和脚注的 id 冲突。
 - 列表按缩进递归解析：有序、无序互相嵌套，列表项下的续行段落留在项内，项之间的空行不打断编号，起始编号写进 `<ol start>`。段落只在真正的块开头处结束。
 - 单独成行的本地图片以 data URI 内嵌；找不到、类型不支持、`#锚点` 占位和其他 URL 协议都报错退出，远程图片原样保留。

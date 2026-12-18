@@ -103,6 +103,16 @@ test('font stacks are system fonts with CJK fallbacks', () => {
   }
 });
 
+test('body and UI text use the system default font, code uses the system monospace', () => {
+  const stack = (name) => TEMPLATE.match(new RegExp(`${name}:\\s*([^;]+);`))[1];
+  for (const name of ['--font-body', '--font-ui']) {
+    assert.match(stack(name), /^system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI'/, `${name} must start with the system UI font`);
+    assert.doesNotMatch(stack(name), /Iowan|Palatino|Charter|Georgia/, `${name} still names a serif book font`);
+    assert.match(stack(name), /sans-serif$/);
+  }
+  assert.match(stack('--font-mono'), /^ui-monospace/);
+});
+
 test('wide tables scroll inside their own box at every width', () => {
   const rule = TEMPLATE.match(/\n\.table-wrap \{([^}]*)\}/);
   assert.ok(rule, '.table-wrap base rule missing');

@@ -89,7 +89,7 @@ lang: zh-CN            # 省略时：正文含汉字为 zh-CN，否则 en
 - 另存为 Markdown 默认导出嵌入的原始 `.md`，文件名同源文件；浏览器读取时会把 CRLF 统一成 LF、把 NUL 换成 U+FFFD，要逐字节取回请用下面的 `extract.mjs`。在编辑模式改过内容后，导出由页面内容转换出的 Markdown，嵌套列表和图片路径会保留，其余元数据可能有出入。
 - 快捷键：`T` 切换主题，`/` 聚焦目录，`g` 加数字跳到第 n 节，`Option+E` 编辑，`Option+S` 保存。
 
-页面不引用 Google Fonts 等任何外部资源，正文、界面和代码字体都用系统字体，中文依次回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
+页面不引用 Google Fonts 等任何外部资源，正文和界面用系统默认字体（`system-ui`），代码用系统等宽字体（`ui-monospace`），中文依次回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
 
 ## 只剩 HTML 时
 
