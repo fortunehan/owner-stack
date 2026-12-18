@@ -14,7 +14,9 @@
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
 跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准，fork 独有的内容都要保留。
-完整清单以 `git diff upstream/main origin/main` 为准，合并前先看一遍；其中要特别留意的是：
+完整清单是 fork 相对共同祖先的改动：合并前用 `git diff upstream/main...origin/main`（三个点）核对，合并后用 `git diff upstream/main HEAD` 回看实际保留的差异。
+两个点直接比较两端，会把 upstream 尚未合入的更新也算成 fork 差异，照它解决冲突会恢复旧内容或丢掉上游新增。
+其中要特别留意的是：
 
 - `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）。
 - `skills/report/` 整个技能；`skills/setup-owner-stack/` 的 `personal` 参数（`SKILL.md` 一节、`sync.py`、`test_sync.py`）。
