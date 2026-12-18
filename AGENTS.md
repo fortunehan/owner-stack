@@ -13,9 +13,15 @@
 - 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
-跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准。
-fork 在 `owner-mode` 里只多了 `references/cross-repo.md`（其中纯调研批次交付 `report.md` 和 `report.html` 的那句）、`SKILL.md` 里引用它的一行、`references/craft.md` “你自己的时机”表里“写调研报告 → `report`”一行，和 `scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；合并后保留它们，并回看这份参考是否还对得上 owner-mode 的新文本。
+跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准，只保留下面这些 fork 独有内容：
+
+- `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）。
+- `skills/report/` 整个技能；`skills/setup-owner-stack/` 的 `personal` 参数（`SKILL.md` 一节、`sync.py`、`test_sync.py`）。
+- `plugins/owner-dependencies/`；`stack.py` 的 `EXPLICIT_SKILLS` 和对 `craft.md` 的检查；`.github/UPSTREAM.md` “自有内容只在”一行里的 fork 路径和对照表里 fork 加的行。
+
+合并后回看这些内容是否还对得上 owner-mode 的新文本。
 `batch.py` 冲突时以上游版本为底，重新加上 `--repo`：解析参数后、读工作树之前进入该目录，`record` 的相对 `--source` 先转成绝对路径。
+合并 upstream 或 pstack 的 PR 一律用 merge commit 合入，保留与上游的共同祖先。
 拿不准属于哪类时，开 PR。
 
 两种方式都在工作树里改，克隆留在 `main`，提交前跑 `python3 .github/scripts/stack.py check`。

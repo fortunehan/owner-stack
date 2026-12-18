@@ -8,7 +8,7 @@
 </p>
 
 [pstack](https://github.com/backnotprop/pstack) 里有两层东西：一个 agent 怎么把一件事做好的**手艺**，和谁来做、按什么步骤走、用哪个模型的**指挥**。
-本仓库留下手艺，把指挥换成 `owner-mode` 加 [Paseo](https://paseo.sh) 或 [rex-pack 子模块](../plugins/rex-pack)，并继续跟着上游升级。
+本仓库留下手艺，把指挥换成 `owner-mode` 加 [Paseo](https://paseo.sh) 或 [rex-pack 账本版](https://github.com/lideming0815/rex-pack-ledger)，并继续跟着上游升级。
 适用于 Claude Code、Codex、Pi、Gemini CLI、Antigravity 等支持 [Agent Skills](https://agentskills.io) 的工具。
 
 ## 里面有什么
@@ -21,6 +21,7 @@
 | pstack 的手艺技能 | `how`、`why`、`blast-radius`、`no-prose`、24 条 `principle-*` 等，原样取自上游，各自的 `SKILL.md` 开头写了用途 | 输入 `/<技能名>`；`owner-mode` 遇到具体难题时按需查[原则索引](../skills/owner-mode/references/principles.md)，写文字、查回归、读数字等时机按需查[手艺技能索引](../skills/owner-mode/references/craft.md) |
 
 pstack 的指挥部分（`poteto-mode`、`setup-pstack`、`arena`、`swarm`、`interrogate` 等）不在这里，清单和理由见 [UPSTREAM.md](UPSTREAM.md#不取的上游内容)。
+负责人、所有者、派单、轮次、收据这些协作用词的含义见[术语表](../GLOSSARY.md)。
 
 自有技能用中文写成。
 `owner-mode` 的派单只需准备一边：Paseo 用 Agent Profile，Rex 用 rex-pack worker 和可选的 Playbook。
@@ -55,7 +56,9 @@ npx skills update                         # 以后更新
 `init` 先预览，确认后才安装；`use` 和 `reset` 只设置或清除所有工程共用的默认平台，不同步规则、不启停插件、不迁移在途任务。
 旧的仓库级 `ownerStack.platform` 不再生效，也不会被删除。
 续批看原绑定，新批按本批明示、全局默认、唯一可信宿主的顺序选择，不明确时先问。
-详见[安装与撤销](../skills/setup-owner-stack/references/install.md)、[可选的 Paseo 工作树归组插件](../plugins/paseo-worktree-project/README.md)和[跨仓库依赖插件](../plugins/owner-dependencies/README.md)。
+详见[安装与撤销](../skills/setup-owner-stack/references/install.md)。
+在 Rex 里启用[会话面板快捷键](../plugins/rex-session-panel/README.md)后，按 `⇧⌘J` 就能查看各工作区的子会话、报告和 CI。
+Paseo 另有可选的[工作树归组插件](../plugins/paseo-worktree-project/README.md)和[跨仓库依赖插件](../plugins/owner-dependencies/README.md)。
 
 ### 装共用约定
 
