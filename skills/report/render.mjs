@@ -29,6 +29,7 @@
  *   - fenced code blocks ```lang [path/to/file]
  *   - blockquotes; with leading [TAG] turns into a callout:
  *       quiet typographic: NOTE, INSIGHT, CAUTION, ASIDE
+ *       LEGEND: a quiet, smaller block (paragraphs, lists) for how-to-read notes
  *       boxed with icon:   INFO, WARNING, TIP, DANGER
  *   - footnotes: [^1] in body, [^1]: text definitions
  *   - definition lists (term + ": " line)
@@ -249,6 +250,8 @@ const CALLOUT_TAGS = {
   INSIGHT: { box: false, label: 'Insight' },
   CAUTION: { box: false, label: 'Caution' },
   ASIDE:   { box: false, label: 'Aside' },
+  // block body, no label: explains how to read a table or figure
+  LEGEND:  { box: false, label: null, block: true },
   // boxed
   INFO:    { box: true,  label: 'Info',    iconKey: 'info' },
   WARNING: { box: true,  label: 'Warning', iconKey: 'warning' },
@@ -533,7 +536,7 @@ function tokenize(md) {
       const joined = buf.join('\n').trim();
       const cm = joined.match(/^\[(\w+)\]\s*([\s\S]*)$/);
       if (cm && CALLOUT_TAGS[cm[1].toUpperCase()]) {
-        out.push({ type: 'callout', tag: cm[1].toUpperCase(), body: joinLines(cm[2].split('\n')) });
+        out.push({ type: 'callout', tag: cm[1].toUpperCase(), body: joinLines(cm[2].split('\n')), raw: cm[2] });
       } else {
         out.push({ type: 'blockquote', body: joined });
       }
@@ -632,6 +635,10 @@ function render(tokens, nextId) {
     }
     if (t.type === 'code') {
       html += renderCode(t.lang, t.filename, t.body);
+      continue;
+    }
+    if (t.type === 'callout' && CALLOUT_TAGS[t.tag].block) {
+      html += `<div class="legend" role="note">${render(tokenize(t.raw), nextId).html}</div>`;
       continue;
     }
     if (t.type === 'callout') {

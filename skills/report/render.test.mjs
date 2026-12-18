@@ -402,6 +402,18 @@ test('highlighted code shows exactly the source text', () => {
   assert.doesNotMatch(article(r.html), /class=class|&amp;#39;|"tk-[a-z]+">"/);
 });
 
+// ---------- legend callout ----------
+
+test('[LEGEND] renders its body as blocks in a quiet legend with no label', () => {
+  const r = run('## A\n\n> [LEGEND] What the columns mean:\n>\n> - **Risk**: how likely, how bad.\n> - **Basis**: the code fact.\n\n> [NOTE] Plain note.\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<div class="legend" role="note"><p>What the columns mean:<\/p><ul><li><strong>Risk<\/strong>: how likely, how bad\.<\/li><li><strong>Basis<\/strong>: the code fact\.<\/li><\/ul><\/div>/);
+  assert.doesNotMatch(a, /<div class="legend"[^>]*>[^]*?callout__label[^]*?<\/div>/);
+  assert.match(a, /<blockquote class="callout" data-callout="note"><span class="callout__label">Note<\/span><p>Plain note\.<\/p><\/blockquote>/);
+  assert.match(TEMPLATE, /\.legend\s*\{[^}]*font-size:\s*0\.875rem/);
+});
+
 // ---------- CJK line joins ----------
 
 test('soft line breaks add no space between CJK text or after full-width punctuation; elsewhere they do', () => {

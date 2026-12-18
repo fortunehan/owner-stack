@@ -667,6 +667,18 @@ blockquote cite {
 .callout p:last-child { margin-bottom: 0; }
 .callout em { color: var(--text-muted); }
 
+/* Legend — how-to-read notes for a table or figure: smaller, lighter, muted */
+.legend {
+  margin: var(--s-4) 0 var(--s-6);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.legend p, .legend ul, .legend ol { margin-top: 0; margin-bottom: var(--s-2); }
+.legend > :last-child { margin-bottom: 0; }
+.legend li { margin-bottom: var(--s-1); }
+.legend strong { font-weight: 500; color: var(--text-muted); }
+
 /* Callouts — boxed variants (INFO / WARNING / TIP / DANGER)
    Subtle low-chroma tinted bg + thin colored border + icon. Not alert boxes. */
 .callout-box {
