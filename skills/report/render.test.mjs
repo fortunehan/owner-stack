@@ -322,6 +322,62 @@ for (const [name, md] of Object.entries(ROUND_TRIP)) {
   });
 }
 
+// ---------- language versions ----------
+
+const ZH_MD = '---\ntitle: 中文标题\nstatus: draft\n---\n\n## 一、结论\n\n中文正文。[^1]\n\n[^1]: 中文脚注。\n';
+
+function runBilingual(enBody = '## Findings\n\nEnglish body.[^1]\n\n[^1]: English note.\n') {
+  return run(enBody, {
+    files: { 'report.zh.md': ZH_MD },
+    args: (input, output, dir) => [input, path.join(dir, 'report.zh.md'), output],
+  });
+}
+
+test('several inputs render one page per language, the first shown by default', () => {
+  const r = runBilingual();
+  assert.equal(r.status, 0, r.stderr);
+  const panes = [...r.html.matchAll(/<div class="lang-pane" data-lang="([^"]+)"/g)].map(m => m[1]);
+  assert.deepEqual(panes, ['en', 'zh-CN', 'en', 'zh-CN'], 'one ToC pane and one article pane per language');
+  assert.match(r.html, /<title>Fixture<\/title>/);
+  assert.match(r.html, /<html lang="en"/);
+  const sw = r.html.match(/<nav class="lang-switch"[^>]*>([\s\S]*?)<\/nav>/);
+  assert.ok(sw, 'language switch missing');
+  const links = [...sw[1].matchAll(/<a href="\?lang=([^"]+)"[^>]*>([^<]+)<\/a>/g)].map(m => [m[1], m[2]]);
+  assert.deepEqual(links, [['en', 'EN'], ['zh-CN', '中文']]);
+  assert.match(r.html, /<h1>Fixture<\/h1>[\s\S]*English body[\s\S]*English note/);
+  assert.match(r.html, /<h1>中文标题<\/h1>[\s\S]*中文正文[\s\S]*中文脚注/);
+});
+
+test('each language keeps its own embedded source, and extract.mjs picks one with --lang', () => {
+  const r = runBilingual();
+  assert.equal(r.status, 0, r.stderr);
+  const extract = path.join(path.dirname(RENDER), 'extract.mjs');
+  const en = path.join(r.dir, 'en.md');
+  const zh = path.join(r.dir, 'zh.md');
+  let x = spawnSync('node', [extract, r.output, en], { encoding: 'utf8' });
+  assert.equal(x.status, 0, x.stderr);
+  assert.equal(fs.readFileSync(en, 'utf8'), fs.readFileSync(r.input, 'utf8'));
+  x = spawnSync('node', [extract, r.output, zh, '--lang=zh-CN'], { encoding: 'utf8' });
+  assert.equal(x.status, 0, x.stderr);
+  assert.equal(fs.readFileSync(zh, 'utf8'), ZH_MD);
+});
+
+test('a single input has no language switch or language panes', () => {
+  const r = run('## Section\n\nBody.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.ok(!r.html.includes('class="lang-switch"'), 'single-language report shows a switch');
+  assert.ok(!r.html.includes('class="lang-pane"'), 'single-language report has language panes');
+});
+
+test('two inputs in the same language are rejected', () => {
+  const r = run('## A\n\nEnglish.\n', {
+    files: { 'other.md': '---\ntitle: Other\nstatus: draft\n---\n\n## B\n\nAlso English.\n' },
+    args: (input, output, dir) => [input, path.join(dir, 'other.md'), output],
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /same language/);
+});
+
 // ---------- code blocks ----------
 
 function codeTexts(html) {

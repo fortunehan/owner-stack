@@ -3,7 +3,10 @@
  * render.mjs — convert a Markdown report into a designed HTML report.
  *
  * Usage:
- *   node render.mjs <input.md> <output.html>
+ *   node render.mjs <input.md> [<input.md> ...] <output.html>
+ *
+ * Several inputs are language versions of one report: the page shows the
+ * first by default and switches with ?lang= from a control at the top right.
  *
  * The input may start with a YAML frontmatter block; without a frontmatter
  * title, a leading "# Title" line is the title:
@@ -715,91 +718,146 @@ function renderToc(headings) {
 // ---------- main ----------
 
 function usage() {
-  console.error('Usage: node render.mjs <input.md> <output.html>');
+  console.error('Usage: node render.mjs <input.md> [<input.md> ...] <output.html>');
 }
 
 const positional = process.argv.slice(2);
-if (positional.length !== 2) { usage(); process.exit(1); }
+if (positional.length < 2) { usage(); process.exit(1); }
 
-const inputPath = path.resolve(positional[0]);
-const outputPath = path.resolve(positional[1]);
-if (!fs.existsSync(inputPath)) {
-  console.error(`error: input file not found: ${inputPath}`);
-  process.exit(1);
+const inputPaths = positional.slice(0, -1).map(p => path.resolve(p));
+const outputPath = path.resolve(positional[positional.length - 1]);
+for (const inputPath of inputPaths) {
+  if (!fs.existsSync(inputPath)) {
+    console.error(`error: input file not found: ${inputPath}`);
+    process.exit(1);
+  }
 }
-if (outputPath === inputPath) {
+if (inputPaths.includes(outputPath)) {
   console.error('error: output path must differ from the input Markdown file');
   process.exit(1);
 }
 
-const raw = fs.readFileSync(inputPath, 'utf8');
-const parsed = parseFrontmatter(raw);
-const meta = parsed.meta;
-let body = parsed.body;
-
-// Without a frontmatter title, a leading "# Title" line is the title.
-if (!meta.title) {
-  const h1 = body.match(/^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/);
-  if (h1) {
-    meta.title = h1[1];
-    body = body.slice(h1[0].length);
-  }
-}
-
-if (!meta.title) {
-  console.error('error: add a "title" to the frontmatter or start the report with a "# Title" line');
-  process.exit(1);
-}
-
 const STATUS_VALUES = new Set(['draft', 'in-review', 'reviewed', 'final']);
-
-if (meta.status === undefined || meta.status === '') {
-  process.stderr.write(`${path.basename(inputPath)}: defaulted status=draft; add 'status:' to frontmatter\n`);
-  meta.status = 'draft';
-} else if (!STATUS_VALUES.has(meta.status)) {
-  console.error(`error: frontmatter "status" must be one of: ${[...STATUS_VALUES].join(', ')} (got "${meta.status}")`);
-  process.exit(1);
-}
+const LANG_LABELS = { en: 'EN', zh: '中文', ja: '日本語', ko: '한국어' };
 
 let template = fs.readFileSync(TEMPLATE_PATH, 'utf8');
+const pristine = template;
 
 // Function replacers keep `$&`, `$'` and friends in report text literal.
 function fill(pattern, html) {
   template = template.replace(pattern, () => html);
 }
 
-FN_USED.clear();
-imageBase = path.dirname(inputPath);
-const tokens = tokenize(body);
-let articleHtml, headings, footnotesHtml;
-try {
-  ({ html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(template, tokens))));
-  footnotesHtml = renderFootnotes(tokens);
-} catch (err) {
-  if (!(err instanceof RenderError)) throw err;
-  console.error(`error: ${err.message}`);
-  process.exit(1);
-}
-const tocHtml = renderToc(headings);
+// One input is one language version of the report.
+function loadDoc(inputPath) {
+  const raw = fs.readFileSync(inputPath, 'utf8');
+  const parsed = parseFrontmatter(raw);
+  const meta = parsed.meta;
+  let body = parsed.body;
 
-const lang = meta.lang || (/\p{Script=Han}/u.test(meta.title + body) ? 'zh-CN' : 'en');
-fill(/<html lang="[^"]*">/, `<html lang="${escapeHtml(lang)}">`);
+  // Without a frontmatter title, a leading "# Title" line is the title.
+  if (!meta.title) {
+    const h1 = body.match(/^\s*#\s+(.+?)\s*#*\s*(?:\n|$)/);
+    if (h1) {
+      meta.title = h1[1];
+      body = body.slice(h1[0].length);
+    }
+  }
 
-// title
-fill(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(meta.title)}</title>`);
+  if (!meta.title) {
+    console.error('error: add a "title" to the frontmatter or start the report with a "# Title" line');
+    process.exit(1);
+  }
 
-// Header: the eyebrow and the title only. Other frontmatter fields (summary,
-// generated_by, date, tags, sources, version) stay in the source as a record.
-const articleHeader = `<header class="article-header">
+  if (meta.status === undefined || meta.status === '') {
+    process.stderr.write(`${path.basename(inputPath)}: defaulted status=draft; add 'status:' to frontmatter\n`);
+    meta.status = 'draft';
+  } else if (!STATUS_VALUES.has(meta.status)) {
+    console.error(`error: frontmatter "status" must be one of: ${[...STATUS_VALUES].join(', ')} (got "${meta.status}")`);
+    process.exit(1);
+  }
+
+  FN_USED.clear();
+  imageBase = path.dirname(inputPath);
+  const tokens = tokenize(body);
+  let articleHtml, headings, footnotesHtml;
+  try {
+    ({ html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(pristine, tokens))));
+    footnotesHtml = renderFootnotes(tokens);
+  } catch (err) {
+    if (!(err instanceof RenderError)) throw err;
+    console.error(`error: ${err.message}`);
+    process.exit(1);
+  }
+
+  // Header: the eyebrow and the title only. Other frontmatter fields (summary,
+  // generated_by, date, tags, sources, version) stay in the source as a record.
+  const articleHeader = `<header class="article-header">
   ${meta.eyebrow ? `<p class="eyebrow">${escapeHtml(meta.eyebrow)}</p>` : ''}
   <h1>${inline(meta.title)}</h1>
 </header>`;
 
-// Replace the article header block
-fill(/<!-- BEGIN: ARTICLE HEADER -->[\s\S]*?<!-- END: ARTICLE HEADER -->/, articleHeader);
+  return {
+    raw,
+    meta,
+    lang: meta.lang || (/\p{Script=Han}/u.test(meta.title + body) ? 'zh-CN' : 'en'),
+    articleHeader,
+    articleHtml,
+    tocHtml: renderToc(headings),
+    footnotesHtml: footnotesHtml || '',
+    sourceBasename: path.basename(inputPath),
+  };
+}
 
-// Replace article body block
-fill(/<!-- BEGIN: ARTICLE BODY[\s\S]*?<!-- END: ARTICLE BODY -->/, articleHtml);
+const docs = inputPaths.map(loadDoc);
+const seen = new Map();
+for (const [i, d] of docs.entries()) {
+  const key = d.lang.toLowerCase();
+  if (seen.has(key)) {
+    console.error(`error: ${path.basename(inputPaths[seen.get(key)])} and ${path.basename(inputPaths[i])} are in the same language (${d.lang}); set "lang:" in the frontmatter`);
+    process.exit(1);
+  }
+  seen.set(key, i);
+}
+const [first] = docs;
+const multi = docs.length > 1;
+
+fill(/<html lang="[^"]*">/, `<html lang="${escapeHtml(first.lang)}">`);
+fill(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(first.meta.title)}</title>`);
+
+const pane = (d, html, attrs = '') => `<div class="lang-pane" data-lang="${escapeHtml(d.lang)}"${attrs}>${html}</div>`;
+
+// With several languages each one is a pane. The head script picks one from
+// ?lang= (full tag or primary subtag), defaulting to the first input, and the
+// CSS hides the others until the page script removes them.
+if (multi) {
+  const json = v => JSON.stringify(v).replace(/</g, '\\u003c');
+  const langs = docs.map(d => d.lang);
+  const titles = Object.fromEntries(docs.map(d => [d.lang, d.meta.title]));
+  const pick = `<script>(() => {
+  const langs = ${json(langs)}, titles = ${json(titles)};
+  const q = (new URLSearchParams(location.search).get('lang') || '').toLowerCase();
+  const lang = (q && (langs.find(l => l.toLowerCase() === q) || langs.find(l => l.split('-')[0].toLowerCase() === q.split('-')[0]))) || langs[0];
+  document.documentElement.setAttribute('data-lang', lang);
+  document.documentElement.lang = lang;
+  document.title = titles[lang];
+})();</script>
+<style>${langs.map(l => `html[data-lang="${escapeHtml(l)}"] .lang-pane:not([data-lang="${escapeHtml(l)}"])`).join(',\n')} { display: none; }</style>`;
+  fill(/<!-- LANG PICK -->/, pick);
+  const links = docs.map(d => {
+    const label = LANG_LABELS[d.lang.split('-')[0].toLowerCase()] || d.lang.toUpperCase();
+    return `<a href="?lang=${escapeHtml(d.lang)}" data-lang="${escapeHtml(d.lang)}" hreflang="${escapeHtml(d.lang)}">${escapeHtml(label)}</a>`;
+  }).join('');
+  fill(/<!-- LANG SWITCH -->/, `<nav class="lang-switch" aria-label="Language">${links}</nav>`);
+} else {
+  fill(/<!-- LANG PICK -->\n/, '');
+  fill(/<!-- LANG SWITCH -->\n/, '');
+}
+
+fill(/<!-- BEGIN: ARTICLE HEADER -->[\s\S]*?<!-- END: ARTICLE HEADER -->/, multi ? '' : first.articleHeader);
+fill(/<!-- BEGIN: ARTICLE BODY[\s\S]*?<!-- END: ARTICLE BODY -->/, multi
+  ? docs.map(d => pane(d, d.articleHeader + d.articleHtml + d.footnotesHtml, ` lang="${escapeHtml(d.lang)}"`)).join('\n')
+  : first.articleHtml);
 
 // Replace the entire ToC block (between BEGIN/END markers) so the documentation
 // comment in the template doesn't confuse a more permissive regex.
@@ -810,25 +868,28 @@ const tocBlock = `<nav class="toc-rail" id="toc-rail" aria-label="On this page">
     </button>
     <div class="toc" id="toc">
       <h2 class="toc__heading">On this page</h2>
-      ${tocHtml}
+      ${multi ? docs.map(d => pane(d, d.tocHtml)).join('') : first.tocHtml}
     </div>
   </nav>`;
 fill(/<!-- BEGIN: TABLE OF CONTENTS[\s\S]*?<!-- END: TABLE OF CONTENTS -->/, tocBlock);
 
 // Insert footnotes section before the existing footnotes block, then remove the stub
-fill(/<!-- BEGIN: FOOTNOTES[\s\S]*?<!-- END: FOOTNOTES -->/, footnotesHtml || '');
+fill(/<!-- BEGIN: FOOTNOTES[\s\S]*?<!-- END: FOOTNOTES -->/, multi ? '' : first.footnotesHtml);
 
 // Remove the SOURCES stub if no sources content was authored — for v1, leave an empty marker.
 fill(/<!-- BEGIN: SOURCES[\s\S]*?<!-- END: SOURCES -->/, '');
 fill(/<!-- BEGIN: GLOSSARY[\s\S]*?<!-- END: GLOSSARY -->/, '');
 
-// Embed source MD so "Save as MD" and extract.mjs can recover it byte for
-// byte. In a textarea with & and < escaped, no source text can open or close
-// markup; the newline after the start tag is dropped by the HTML parser.
-const sourceBasename = path.basename(inputPath);
-const embedded = raw.replace(/&/g, '&amp;').replace(/</g, '&lt;');
-fill(/<textarea id="source-md"[\s\S]*?<\/textarea>/,
-  `<textarea id="source-md" hidden readonly autocomplete="off" data-source-path="${escapeHtml(sourceBasename)}">\n${embedded}</textarea>`);
+// Embed each source MD so extract.mjs can recover it byte for byte: the first
+// as #source-md, the others as #source-md-<lang>. In a textarea with & and <
+// escaped, no source text can open or close markup; the newline after the
+// start tag is dropped by the HTML parser.
+fill(/<textarea id="source-md"[\s\S]*?<\/textarea>/, docs.map((d, i) => {
+  const id = i === 0 ? 'source-md' : `source-md-${d.lang}`;
+  const embedded = d.raw.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const langAttr = multi ? ` data-lang="${escapeHtml(d.lang)}"` : '';
+  return `<textarea id="${escapeHtml(id)}" hidden readonly autocomplete="off" data-source-path="${escapeHtml(d.sourceBasename)}"${langAttr}>\n${embedded}</textarea>`;
+}).join('\n'));
 
 fs.mkdirSync(path.dirname(outputPath), { recursive: true });
 fs.writeFileSync(outputPath, template, 'utf8');

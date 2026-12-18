@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <script>document.documentElement.classList.add('js-on');</script>
+<!-- LANG PICK -->
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light">
 <title>On the Failure Modes of LLM-Generated Frontend Code</title>
@@ -116,6 +117,37 @@ body {
   pointer-events: none;
   background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%);
   z-index: 22;
+}
+
+/* ---------- Language switch ---------- */
+.lang-switch {
+  position: fixed;
+  top: var(--s-4); right: var(--s-4);
+  z-index: 30;
+  display: flex;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.lang-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: 999px;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 150ms, background 150ms;
+}
+.lang-switch a:hover { color: var(--text); }
+.lang-switch a[aria-current="true"] { color: var(--accent); background: var(--accent-soft); }
+/* Below 1024px the ToC is a bar across the top; keep its toggle clear of the switch. */
+@media (max-width: 1023px) {
+  .lang-switch ~ .layout .toc-rail { padding-right: calc(var(--s-6) + 7rem); }
 }
 
 /* ---------- Section indicator (phase 3) ---------- */
@@ -979,7 +1011,7 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
     --accent: #6b3a23;
   }
   .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
-  .codeblock__copy, .lightbox { display: none !important; }
+  .codeblock__copy, .lightbox, .lang-switch { display: none !important; }
   .layout { display: block !important; padding: 0 !important; }
   .article { max-width: 100% !important; }
   body { font-size: 11pt; line-height: 1.5; }
@@ -1013,6 +1045,7 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
 </div>
 
 <div class="page-fade-top" aria-hidden="true"></div>
+<!-- LANG SWITCH -->
 
 <div class="layout">
 
@@ -1118,6 +1151,17 @@ First paragraph of the article body.
 <script>
 (() => {
   'use strict';
+
+  /* ---------- Language versions ---------- */
+  // The head script chose a language; drop the other panes so every script
+  // below sees one language only.
+  const activeLang = document.documentElement.getAttribute('data-lang');
+  if (activeLang) {
+    document.querySelectorAll('.lang-pane').forEach(p => { if (p.dataset.lang !== activeLang) p.remove(); });
+    document.querySelectorAll('.lang-switch a').forEach(a => {
+      if (a.dataset.lang === activeLang) a.setAttribute('aria-current', 'true');
+    });
+  }
 
   /* ---------- Reading time ---------- */
   const article = document.querySelector('.article');
@@ -1419,7 +1463,8 @@ First paragraph of the article body.
     if (gPrefix && /^[1-9]$/.test(e.key)) {
       gPrefix = false;
       clearTimeout(gTimer);
-      const topLinks = Array.from(document.querySelectorAll('.toc > .toc__list > .toc__item > .toc__link'));
+      const topList = document.querySelector('.toc .toc__list');
+      const topLinks = topList ? Array.from(topList.children, li => li.querySelector('.toc__link')) : [];
       const target = topLinks[parseInt(e.key, 10) - 1];
       if (target) target.click();
     }

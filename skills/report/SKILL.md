@@ -20,6 +20,17 @@ node <本技能目录>/render.mjs <report.md> <report.html>
 - 渲染失败（缺标题、`status` 不合法、图片找不到或类型不支持）时以非 0 退出，不写输出文件。
 - 渲染不起服务、不开浏览器、不写其他文件。把输出路径告诉读者，由他们自己打开。
 
+### 多语言版本
+
+```bash
+node <本技能目录>/render.mjs <report.md> <report.zh.md> <report.html>
+```
+
+- 输出前可以写多份 Markdown，每份是同一报告的一个语言版本，合成一个 HTML；最后一个参数仍是输出路径。
+- 语言取 frontmatter 的 `lang:`，没写时含汉字为 `zh-CN`，否则为 `en`。两份语言相同时报错退出，给其中一份写上 `lang:`。
+- 默认显示第一份。右上角的切换控件跳到 `?lang=<语言>`，整页重新加载；`?lang=zh` 这种只写主语言代码的写法也认。报告之间互链时，在链接后加 `?lang=` 就能直接打开对应语言。
+- 每种语言有自己的标题、目录和脚注；只给一份 Markdown 时没有切换控件，页面与以前相同。
+
 ## 标题与元数据
 
 frontmatter 可以省略。
@@ -86,16 +97,18 @@ lang: zh-CN            # 省略时：正文含汉字为 zh-CN，否则 en
 - 1024px 以上目录贴在页面最左边，正文区占满余下宽度，段落最宽约 110 个字符；没有右侧栏，旁注在段落下方内联显示。
 - 页面固定浅色，没有顶栏按钮、编辑模式或页内另存为 Markdown；要取回原始 `.md` 用下面的 `extract.mjs`。
 - 快捷键：`/` 聚焦目录，`g` 加数字跳到第 n 节。
+- 多语言报告右上角有语言切换。
 
 页面不引用 Google Fonts 等任何外部资源，正文和界面用系统默认字体（`system-ui`），代码用系统等宽字体（`ui-monospace`），中文依次回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
 
 ## 只剩 HTML 时
 
 ```bash
-node <本技能目录>/extract.mjs <report.html> [report.md] [--force]
+node <本技能目录>/extract.mjs <report.html> [report.md] [--lang=<语言>] [--force]
 ```
 
 从 HTML 里嵌入的 `<textarea id="source-md">` 逐字节取回原始 Markdown；目标文件已存在时需要 `--force`。
+多语言报告默认取回第一份，`--lang=zh-CN`（或 `--lang=zh`）取回对应语言的那份。
 
 ## 不支持
 
