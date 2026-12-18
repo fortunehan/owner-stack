@@ -18,7 +18,7 @@
 两个点直接比较两端，会把 upstream 尚未合入的更新也算成 fork 差异，照它解决冲突会恢复旧内容或丢掉上游新增。
 其中要特别留意的是：
 
-- `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`assets/brief.md` 交付证据表的“打样”“视觉等价”“提示词、技能或模型配置”三行；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）。
+- `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`assets/brief.md` 交付证据表的“打样”“视觉等价”“提示词、技能或模型配置”三行；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；`scripts/archive_check.py` 在仓库没有 remote 时接受本地主干分支（及 `test_archive_without_remote`）。
 - `skills/report/` 整个技能；`skills/setup-owner-stack/` 的 `personal` 参数（`SKILL.md` 一节、`sync.py`、`test_sync.py`）。
 - `plugins/owner-dependencies/`。
 - `.github/scripts/stack.py`：`EXPLICIT_SKILLS`、对 `craft.md` 的检查，以及 `update()` 只拉取和补链、**不调用 `sync.py`**。upstream 的 `update()` 会同步共用约定，误取它会把共用约定写回只该有个人约定的全局规则文件；`test_sync.py` 的 `test_stack_update_leaves_rule_files_alone` 守这一条。

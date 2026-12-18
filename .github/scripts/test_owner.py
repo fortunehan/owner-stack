@@ -434,6 +434,24 @@ class OwnerTest(unittest.TestCase):
             else:
                 path.write_bytes(original)
 
+    def test_archive_without_remote(self):
+        # 没有 remote 的仓库只能合回本地主干；有 remote 时本地分支可能落后，仍只认远端引用。
+        work = self.home / 'work'
+        self.call('git', 'worktree', 'add', '-q', '--detach', work, 'HEAD')
+        head = self.call('git', 'rev-parse', 'HEAD').strip()
+        url = self.call('git', 'remote', 'get-url', 'origin').strip()
+        self.call('git', 'remote', 'remove', 'origin')
+        self.call('git', 'branch', 'trunk', head)
+        check = (sys.executable, TOOLS / 'archive_check.py', work)
+        self.call(*check, 'trunk', head)
+        self.call(*check, 'refs/heads/trunk', head)
+        self.call(*check, 'HEAD^', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', 'HEAD^')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', head)
+        self.call('git', 'remote', 'add', 'origin', url)
+        self.call(*check, 'trunk', head, ok=False)
+
     def test_link(self):
         first = self.home / '.claude/skills/paseo-owner'
         second = self.home / '.gemini/config/skills/paseo-owner'

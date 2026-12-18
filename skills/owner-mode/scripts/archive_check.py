@@ -38,19 +38,20 @@ def check(work, target, commit):
     if git('rev-parse', 'HEAD') != commit:
         sys.exit('HEAD 与交付提交不同')
     ref = git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', target)
-    if not ref.startswith('refs/remotes/'):
-        sys.exit('需要已刷新的远端主干引用')
+    local = ref.startswith('refs/heads/') and not git('remote')
+    if not (ref.startswith('refs/remotes/') or local):
+        sys.exit('需要已刷新的远端主干引用；仓库没有 remote 时用本地主干分支')
     check_clean(work)
     base = git('rev-parse', '--verify', ref)
     if git('merge-tree', '--write-tree', base, commit) != git('rev-parse', base + '^{tree}'):
-        sys.exit('合回远端主干会改变内容')
+        sys.exit('合回主干会改变内容')
     print(f'内容检查通过 {commit} -> {base}；尚需核实合入记录、占用、收据和清理授权')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('worktree', type=Path)
-    parser.add_argument('remote')
+    parser.add_argument('remote', help='已刷新的远端主干，如 origin/main；仓库没有 remote 时用本地主干，如 main')
     parser.add_argument('commit')
     args = parser.parse_args()
     try:
