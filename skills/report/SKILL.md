@@ -1,6 +1,6 @@
 ---
 name: report
-description: 把调研、分析类的 Markdown 报告渲染成单文件 HTML，带目录、中文锚点、嵌套列表、内嵌本地图片和明暗主题。要交一份给人在浏览器里读的报告时使用，例如 owner-mode 纯调研批次的交付物。
+description: 把调研、分析类的 Markdown 报告渲染成单文件 HTML，带目录、中文锚点、嵌套列表和内嵌本地图片，固定浅色。要交一份给人在浏览器里读的报告时使用，例如 owner-mode 纯调研批次的交付物。
 disable-model-invocation: true
 ---
 
@@ -84,9 +84,8 @@ lang: zh-CN            # 省略时：正文含汉字为 zh-CN，否则 en
 
 - 左侧目录可点，滚动时高亮当前章节；窄屏时目录折叠在顶部。
 - 1024px 以上目录贴在页面最左边，正文区占满余下宽度，段落最宽约 110 个字符；没有右侧栏，旁注在段落下方内联显示。
-- 右上角三个按钮：切换明暗主题、进入编辑模式、另存为 Markdown。
-- 另存为 Markdown 默认导出嵌入的原始 `.md`，文件名同源文件；浏览器读取时会把 CRLF 统一成 LF、把 NUL 换成 U+FFFD，要逐字节取回请用下面的 `extract.mjs`。在编辑模式改过内容后，导出由页面内容转换出的 Markdown，嵌套列表和图片路径会保留，其余元数据可能有出入。
-- 快捷键：`T` 切换主题，`/` 聚焦目录，`g` 加数字跳到第 n 节，`Option+E` 编辑，`Option+S` 保存。
+- 页面固定浅色，没有顶栏按钮、编辑模式或页内另存为 Markdown；要取回原始 `.md` 用下面的 `extract.mjs`。
+- 快捷键：`/` 聚焦目录，`g` 加数字跳到第 n 节。
 
 页面不引用 Google Fonts 等任何外部资源，正文和界面用系统默认字体（`system-ui`），代码用系统等宽字体（`ui-monospace`），中文依次回退到 PingFang SC、Hiragino Sans GB、Microsoft YaHei、Noto Sans CJK SC。
 

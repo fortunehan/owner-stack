@@ -4,13 +4,13 @@
 <meta charset="utf-8">
 <script>document.documentElement.classList.add('js-on');</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <title>On the Failure Modes of LLM-Generated Frontend Code</title>
 
 <style>
 /* ---------- Tokens ---------- */
 :root {
-  /* Base palette — warm hue 85° anchors both modes */
+  /* Base palette — warm hue 85° */
   --bg:           oklch(0.972 0.012 85);
   --bg-elevated:  oklch(0.945 0.014 85);
   --bg-code:      oklch(0.935 0.014 85);
@@ -48,30 +48,6 @@
   --s-12: 3rem;   --s-16: 4rem;  --s-24: 6rem;
 }
 
-[data-theme="dark"] {
-  /* Ink-dark — near-black with a faint cool cast, terracotta accent kept */
-  --bg:           oklch(0.135 0.008 260);
-  --bg-elevated:  oklch(0.175 0.008 260);
-  --bg-code:      oklch(0.185 0.008 260);
-  --bg-mark:      oklch(0.32  0.08  35);
-
-  --text:         oklch(0.94  0.006 260);
-  --text-muted:   oklch(0.72  0.006 260);
-  --text-subtle:  oklch(0.55  0.006 260);
-  --text-faint:   oklch(0.40  0.006 260);
-
-  --rule:         oklch(0.27  0.008 260);
-  --rule-strong:  oklch(0.38  0.008 260);
-
-  --accent:       oklch(0.74  0.13  35);
-  --accent-soft:  oklch(0.30  0.08  35);
-  --accent-ring:  oklch(0.74  0.14  35 / 0.45);
-
-  --syn-keyword:  oklch(0.74  0.13  35);
-  --syn-string:   oklch(0.78  0.10  175);
-  --syn-comment:  oklch(0.55  0.006 260);
-}
-
 /* ---------- Reset & base ---------- */
 *, *::before, *::after { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; tab-size: 4; }
@@ -87,13 +63,10 @@ body {
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
-  transition: background-color 200ms cubic-bezier(.22,1,.36,1), color 200ms cubic-bezier(.22,1,.36,1);
 }
-[data-theme="dark"] body { font-weight: 380; }
 
 /* Selection */
 ::selection { background: var(--accent-soft); color: var(--text); }
-[data-theme="dark"] ::selection { background: var(--accent-soft); color: var(--text); }
 
 /* Focus */
 :focus-visible {
@@ -145,41 +118,6 @@ body {
   z-index: 22;
 }
 
-/* ---------- Topbar ---------- */
-.topbar {
-  position: fixed;
-  top: var(--s-4); right: var(--s-4);
-  z-index: 30;
-  display: flex;
-  gap: var(--s-2);
-  align-items: center;
-}
-.topbar__btn {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  padding: var(--s-2) var(--s-3);
-  min-height: 36px;
-  background: var(--bg);
-  color: var(--text-muted);
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  cursor: pointer;
-  transition: color 150ms, border-color 150ms, background 150ms;
-}
-.topbar__btn:hover { color: var(--text); border-color: var(--rule-strong); }
-a.topbar__btn { text-decoration: none; }
-.topbar__btn svg { width: 16px; height: 16px; }
-.topbar__btn .label { display: none; }
-.topbar__btn.is-active { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
-@media (min-width: 640px) {
-  .topbar__btn .label { display: inline; }
-}
-
 /* ---------- Section indicator (phase 3) ---------- */
 .section-indicator {
   position: fixed;
@@ -202,77 +140,6 @@ a.topbar__btn { text-decoration: none; }
 .section-indicator.is-visible { opacity: 1; }
 
 @media (max-width: 640px) { .section-indicator { display: none; } }
-
-/* ---------- Edit mode ---------- */
-[data-edit-mode="true"] .article { outline: none; }
-[data-edit-mode="true"] .article :focus { outline: none; }
-[data-edit-mode="true"] .article *[contenteditable="true"]:focus,
-[data-edit-mode="true"] .article:focus { outline: none; }
-[data-edit-mode="true"] .article h1,
-[data-edit-mode="true"] .article h2,
-[data-edit-mode="true"] .article h3,
-[data-edit-mode="true"] .article h4,
-[data-edit-mode="true"] .article p,
-[data-edit-mode="true"] .article li,
-[data-edit-mode="true"] .article dt,
-[data-edit-mode="true"] .article dd,
-[data-edit-mode="true"] .article td,
-[data-edit-mode="true"] .article th,
-[data-edit-mode="true"] .article figcaption,
-[data-edit-mode="true"] .article blockquote,
-[data-edit-mode="true"] .article pre {
-  border-radius: 2px;
-  transition: background 120ms;
-}
-[data-edit-mode="true"] .article *:hover:not(svg):not(path):not(circle):not(line):not(g) {
-  background: color-mix(in oklch, var(--accent-soft) 35%, transparent);
-}
-[data-edit-mode="true"] .article *:focus-within:not(svg) {
-  background: color-mix(in oklch, var(--accent-soft) 60%, transparent);
-}
-[data-edit-mode="true"] .heading-anchor,
-[data-edit-mode="true"] .codeblock__copy,
-[data-edit-mode="true"] .fn-back {
-  display: none !important;
-}
-[data-edit-mode="true"] .fnref {
-  pointer-events: none;
-}
-[data-edit-mode="true"] .article {
-  caret-color: var(--accent);
-}
-.edit-status {
-  position: fixed;
-  left: var(--s-4);
-  bottom: var(--s-4);
-  z-index: 25;
-  font-family: var(--font-ui);
-  font-size: 0.75rem;
-  color: var(--text-subtle);
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  background: var(--bg-elevated);
-  padding: var(--s-2) var(--s-3);
-  border: 1px solid var(--rule);
-  border-radius: 999px;
-  opacity: 0;
-  transform: translateY(4px);
-  transition: opacity 200ms, transform 200ms;
-  pointer-events: none;
-}
-[data-edit-mode="true"] .edit-status {
-  opacity: 1;
-  transform: translateY(0);
-}
-.edit-status .dot {
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin-right: var(--s-2);
-  border-radius: 50%;
-  background: var(--accent);
-  vertical-align: middle;
-}
 
 /* ---------- Layout ---------- */
 .layout {
@@ -764,7 +631,6 @@ blockquote cite {
   margin-bottom: var(--s-2);
 }
 .callout[data-callout="caution"] .callout__label { color: oklch(0.50 0.13 25); }
-[data-theme="dark"] .callout[data-callout="caution"] .callout__label { color: oklch(0.78 0.12 25); }
 .callout[data-callout="aside"] .callout__label { color: var(--text-subtle); }
 .callout p:last-child { margin-bottom: 0; }
 .callout em { color: var(--text-muted); }
@@ -822,28 +688,6 @@ blockquote cite {
   --cb-bg:     oklch(0.96 0.040 25);
   --cb-border: oklch(0.78 0.10  25);
   --cb-fg:     oklch(0.48 0.15  25);
-}
-
-/* Dark — deeper, lower-saturation panels with brighter ink for readability */
-[data-theme="dark"] .callout-box {
-  --cb-bg:     oklch(0.20 0.04 240);
-  --cb-border: oklch(0.40 0.08 240);
-  --cb-fg:     oklch(0.80 0.10 240);
-}
-[data-theme="dark"] .callout-box[data-callout="warning"] {
-  --cb-bg:     oklch(0.22 0.04 75);
-  --cb-border: oklch(0.42 0.10 75);
-  --cb-fg:     oklch(0.84 0.13 75);
-}
-[data-theme="dark"] .callout-box[data-callout="tip"] {
-  --cb-bg:     oklch(0.20 0.04 145);
-  --cb-border: oklch(0.40 0.08 145);
-  --cb-fg:     oklch(0.80 0.12 145);
-}
-[data-theme="dark"] .callout-box[data-callout="danger"] {
-  --cb-bg:     oklch(0.22 0.06 25);
-  --cb-border: oklch(0.45 0.10 25);
-  --cb-fg:     oklch(0.80 0.14 25);
 }
 
 /* Tables. Premise: tables are document figures, not prose. They take the
@@ -1114,63 +958,6 @@ figure.framed .zoomable:focus-visible {
 }
 dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: help; }
 
-/* End-of-doc CTA */
-.end-actions {
-  margin: var(--s-16) 0 var(--s-12);
-  padding-top: var(--s-8);
-  border-top: 1px solid var(--rule);
-  text-align: left;
-}
-.end-actions a {
-  font-family: var(--font-ui);
-  font-size: 0.9375rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  color: var(--accent);
-  text-decoration: none;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-}
-.end-actions a:hover { text-decoration: underline; }
-.end-actions a svg { width: 14px; height: 14px; }
-
-/* Toast */
-.toast {
-  position: fixed;
-  bottom: var(--s-6);
-  right: var(--s-6);
-  z-index: 60;
-  padding: var(--s-3) var(--s-4);
-  background: var(--text);
-  color: var(--bg);
-  border-radius: 4px;
-  font-family: var(--font-ui);
-  font-size: 0.8125rem;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  box-shadow: 0 12px 32px -12px color-mix(in oklch, var(--text) 30%, transparent);
-  opacity: 0;
-  transform: translateY(8px);
-  pointer-events: none;
-  transition: opacity 220ms cubic-bezier(.22,1,.36,1), transform 220ms cubic-bezier(.22,1,.36,1);
-}
-.toast[data-visible="true"] {
-  opacity: 1;
-  transform: translateY(0);
-  pointer-events: auto;
-}
-.toast code {
-  font-family: var(--font-mono);
-  font-size: 0.875em;
-  background: color-mix(in oklch, var(--bg) 18%, transparent);
-  padding: 0 0.35em;
-  border-radius: 2px;
-  color: var(--bg);
-  border: 0;
-  white-space: nowrap;
-}
-
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
@@ -1191,8 +978,8 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
     --rule: #ddd;
     --accent: #6b3a23;
   }
-  .topbar, .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
-  .codeblock__copy, .end-actions, .toast, .lightbox { display: none !important; }
+  .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
+  .codeblock__copy, .lightbox { display: none !important; }
   .layout { display: block !important; padding: 0 !important; }
   .article { max-width: 100% !important; }
   body { font-size: 11pt; line-height: 1.5; }
@@ -1223,29 +1010,6 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
 
 <div class="section-indicator" id="section-indicator" aria-hidden="true">
   <span class="section-indicator__label"></span>
-</div>
-
-<div class="topbar">
-  <button class="topbar__btn" id="theme-toggle" type="button" aria-label="Switch theme" title="Toggle theme (T)">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path class="theme-icon-sun" d="M8 1.5v1.5M8 13v1.5M14.5 8H13M3 8H1.5M12.6 3.4l-1.06 1.06M4.46 11.54L3.4 12.6M12.6 12.6l-1.06-1.06M4.46 4.46L3.4 3.4M8 11.5a3.5 3.5 0 100-7 3.5 3.5 0 000 7z"/>
-      <path class="theme-icon-moon" d="M13.5 9.5A6 6 0 016.5 2.5a6 6 0 107 7z" style="display:none"/>
-    </svg>
-    <span class="label">Theme</span>
-  </button>
-  <button class="topbar__btn" id="edit-toggle" type="button" aria-label="Toggle edit mode" aria-pressed="false" title="Edit (Option+E)">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M11.5 2.5l2 2-8.5 8.5H3v-2.5z"/>
-      <path d="M10 4l2 2"/>
-    </svg>
-    <span class="label">Edit</span>
-  </button>
-  <button class="topbar__btn" id="save-md" type="button" aria-label="Save report as Markdown" title="Save as Markdown (Option+S)">
-    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-      <path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11"/>
-    </svg>
-    <span class="label">Save as MD</span>
-  </button>
 </div>
 
 <div class="page-fade-top" aria-hidden="true"></div>
@@ -1285,15 +1049,6 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
       </section>
       <!-- END: ARTICLE BODY -->
 
-      <div class="end-actions">
-        <a href="#" id="save-md-end">
-          Save this report as Markdown
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11"/>
-          </svg>
-        </a>
-      </div>
-
       <!-- BEGIN: FOOTNOTES (omit this section if no footnotes are used) -->
       <section class="footnotes" aria-labelledby="footnotes" id="footnotes-section">
         <h2 id="footnotes">Footnotes<a class="heading-anchor" href="#footnotes" aria-label="Link to Footnotes">#</a></h2>
@@ -1329,9 +1084,6 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
   </main>
 </div>
 
-<div class="toast" id="toast" role="status" aria-live="polite"></div>
-<div class="edit-status" id="edit-status" aria-live="polite"><span class="dot"></span>Editing — Option+E to exit, Option+S to save</div>
-
 <div class="lightbox" id="lightbox" data-open="false" role="dialog" aria-modal="true" aria-label="Image viewer">
   <button class="lightbox__close" id="lightbox-close" type="button" aria-label="Close image viewer">
     <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
@@ -1366,41 +1118,6 @@ First paragraph of the article body.
 <script>
 (() => {
   'use strict';
-
-  /* ---------- Theme ---------- */
-  const root = document.documentElement;
-  const themeBtn = document.getElementById('theme-toggle');
-  const sunIcon = document.querySelector('.theme-icon-sun');
-  const moonIcon = document.querySelector('.theme-icon-moon');
-
-  function applyTheme(theme) {
-    root.setAttribute('data-theme', theme);
-    if (theme === 'dark') {
-      sunIcon.style.display = 'none';
-      moonIcon.style.display = '';
-      themeBtn.setAttribute('aria-label', 'Switch to light mode');
-    } else {
-      sunIcon.style.display = '';
-      moonIcon.style.display = 'none';
-      themeBtn.setAttribute('aria-label', 'Switch to dark mode');
-    }
-  }
-
-  function getInitialTheme() {
-    try {
-      const stored = localStorage.getItem('report-theme');
-      if (stored === 'light' || stored === 'dark') return stored;
-    } catch (_) { /* localStorage may be blocked */ }
-    return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
-  }
-
-  applyTheme(getInitialTheme());
-
-  themeBtn.addEventListener('click', () => {
-    const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
-    applyTheme(next);
-    try { localStorage.setItem('report-theme', next); } catch (_) {}
-  });
 
   /* ---------- Reading time ---------- */
   const article = document.querySelector('.article');
@@ -1618,449 +1335,8 @@ First paragraph of the article body.
   });
   document.addEventListener('scroll', hidePopover, { passive: true });
 
-  /* ---------- Edit mode ---------- */
-  const editBtn = document.getElementById('edit-toggle');
-  let wasEdited = false;
-  let editEverEntered = false;
-
-  function setEditMode(on) {
-    document.body.setAttribute('data-edit-mode', String(!!on));
-    if (article) article.contentEditable = on ? 'true' : 'false';
-    if (editBtn) {
-      editBtn.setAttribute('aria-pressed', String(!!on));
-      editBtn.classList.toggle('is-active', !!on);
-    }
-    if (on) {
-      editEverEntered = true;
-      // Move caret into the article so typing works immediately.
-      try {
-        const firstP = article.querySelector('p');
-        if (firstP) {
-          const sel = window.getSelection();
-          const range = document.createRange();
-          range.selectNodeContents(firstP);
-          range.collapse(false);
-          sel.removeAllRanges();
-          sel.addRange(range);
-        }
-      } catch (_) {}
-    } else {
-      // Drop selection inside article to avoid lingering caret.
-      try { window.getSelection().removeAllRanges(); } catch (_) {}
-    }
-  }
-
-  if (editBtn && article) {
-    editBtn.addEventListener('click', () => {
-      const on = document.body.getAttribute('data-edit-mode') !== 'true';
-      setEditMode(on);
-    });
-    article.addEventListener('input', () => { wasEdited = true; }, { passive: true });
-  }
-
-  /* ---------- Save as Markdown ---------- */
-  function saveMarkdown() {
-    const sourceEl = document.getElementById('source-md');
-    const filename = (sourceEl && sourceEl.dataset.sourcePath) || 'report.md';
-
-    // Prefer the live DOM whenever the user has edited; fall back to embedded source otherwise.
-    let md;
-    if ((wasEdited || editEverEntered) && article) {
-      md = domToMarkdown(article);
-    } else if (sourceEl && sourceEl.value.trim()) {
-      md = sourceEl.value;
-    } else {
-      md = domToMarkdown(article);
-    }
-
-    const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-
-    showToast(`Saved as <code>${escapeHtml(filename)}</code>`);
-  }
-
-  function escapeHtml(s) {
-    return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
-
-  /* ---------- DOM → Markdown serializer (Tier 2) ----------
-     Round-trips: frontmatter, lede, callouts (NOTE/INFO/WARNING/INSIGHT/TIP/DANGER),
-     definition lists, tables with right-aligned numeric columns, footnote refs and
-     definitions, sidenotes, figure-as-chart-anchor, code blocks with language and path.
-  */
-  function domToMarkdown(rootEl) {
-    const headerEl = rootEl.querySelector('header.article-header');
-    // Footnote defs are rendered inline at the position of section.footnotes
-    // (handled by walkBlock); only the article header is excluded from the body walk.
-    const skip = new Set();
-    if (headerEl) skip.add(headerEl);
-
-    let out = '';
-
-    // Frontmatter from header.article-header dl.meta + h1
-    const fm = collectFrontmatter(headerEl);
-    out += frontmatterToYaml(fm);
-
-    // Title
-    const h1 = headerEl ? headerEl.querySelector('h1') : null;
-    if (h1) out += `# ${stripAnchors(h1).trim()}\n\n`;
-
-    // Lede (rendered as a top-level blockquote, matching the source convention)
-    const ledeP = headerEl ? headerEl.querySelector('p.lede') : null;
-    if (ledeP) out += `> ${inlineWalk(ledeP).trim()}\n\n`;
-
-    // Body
-    for (const child of rootEl.children) {
-      if (skip.has(child)) continue;
-      out += walkBlock(child, skip);
-    }
-
-    return out.replace(/\n{3,}/g, '\n\n').trim() + '\n';
-  }
-
-  function stripAnchors(el) {
-    const clone = el.cloneNode(true);
-    clone.querySelectorAll('a.heading-anchor, a.fn-back').forEach(n => n.remove());
-    return clone.textContent;
-  }
-
-  function collectFrontmatter(headerEl) {
-    if (!headerEl) return null;
-    const meta = headerEl.querySelector('dl.meta');
-    const h1 = headerEl.querySelector('h1');
-    const fm = {};
-    if (h1) fm.title = h1.textContent.trim();
-    if (!meta) return fm;
-    let key = null;
-    for (const child of meta.children) {
-      const tag = child.tagName;
-      if (tag === 'DT') {
-        key = child.textContent.trim().toLowerCase().replace(/\s+/g, '_');
-      } else if (tag === 'DD' && key) {
-        const tags = child.querySelectorAll('.tag');
-        if (tags.length) {
-          fm[key] = Array.from(tags).map(t => t.textContent.trim());
-        } else {
-          let v = child.textContent.trim();
-          // The HTML reading-time often reads "~12 min read"; keep the friendly form trimmed.
-          if (key === 'reading_time') v = v.replace(/^~/, '').replace(/\s+read$/, '');
-          fm[key] = v;
-        }
-        key = null;
-      }
-    }
-    return fm;
-  }
-
-  function frontmatterToYaml(fm) {
-    if (!fm || !Object.keys(fm).length) return '';
-    const order = ['title', 'generated_by', 'date', 'reading_time', 'tags', 'sources', 'version'];
-    const seen = new Set();
-    const lines = ['---'];
-    function emit(k, v) {
-      if (Array.isArray(v)) lines.push(`${k}: [${v.join(', ')}]`);
-      else lines.push(`${k}: ${v}`);
-    }
-    for (const k of order) {
-      if (k in fm) { emit(k, fm[k]); seen.add(k); }
-    }
-    for (const [k, v] of Object.entries(fm)) {
-      if (!seen.has(k)) emit(k, v);
-    }
-    lines.push('---');
-    return lines.join('\n') + '\n\n';
-  }
-
-  function collectFootnoteDefs(section) {
-    if (!section) return '';
-    const items = Array.from(section.querySelectorAll('ol > li[id^="fn"]'));
-    if (!items.length) return '';
-    return items.map(li => {
-      const num = li.id.replace(/^fn/, '');
-      const clone = li.cloneNode(true);
-      clone.querySelectorAll('.fn-back').forEach(n => n.remove());
-      return `[^${num}]: ${inlineWalk(clone).trim()}`;
-    }).join('\n\n');
-  }
-
-  /* ---- Inline serializer: produces single-line markdown for cell/footnote contexts ---- */
-  function inlineWalk(el) {
-    let out = '';
-    el.childNodes.forEach(n => {
-      if (n.nodeType === 3) { out += n.textContent; return; }
-      if (n.nodeType !== 1) return;
-      const tag = n.tagName.toLowerCase();
-      if (n.classList && (n.classList.contains('heading-anchor') || n.classList.contains('fn-back'))) return;
-      if (n.classList && n.classList.contains('fnref')) {
-        const fn = n.dataset.fn || (n.textContent.match(/\d+/) || [''])[0];
-        // Glue the ref to the preceding word: strip a single trailing space
-        // (and a trailing nbsp), matching the standard `flows.[^1]` convention.
-        out = out.replace(/[  ]$/, '');
-        out += `[^${fn}]`;
-        return;
-      }
-      const inner = inlineWalk(n);
-      switch (tag) {
-        case 'em': case 'i':       out += `*${inner}*`; break;
-        case 'strong': case 'b':   out += `**${inner}**`; break;
-        case 'code':               out += `\`${inner}\``; break;
-        case 'mark':               out += `==${inner}==`; break;
-        case 'br':                 out += ' '; break;
-        case 'a': {
-          const href = n.getAttribute('href') || '';
-          out += `[${inner}](${href})`;
-          break;
-        }
-        case 'small': case 'span': case 'dfn': out += inner; break;
-        case 'p': case 'div':      out += inner; break;
-        default:                   out += inner;
-      }
-    });
-    return out.replace(/\s+/g, ' ').trim();
-  }
-
-  /* ---- Block serializer: handles the full document tree ---- */
-  function walkBlock(node, skip) {
-    if (node.nodeType === 3) return node.textContent;
-    if (node.nodeType !== 1) return '';
-    const el = node;
-    if (skip && skip.has(el)) return '';
-
-    // Hidden/decorative
-    if (el.matches('a.heading-anchor, a.fn-back, .codeblock__copy, .codeblock__header, .sidenote-rail, .end-actions')) return '';
-
-    // Footnote definitions render inline at the section's document position,
-    // headed by their `[^N]:` markers — not by the section's "Footnotes" h2.
-    if (el.matches('section.footnotes')) {
-      const defs = collectFootnoteDefs(el);
-      return defs ? defs + '\n\n' : '';
-    }
-
-    // Class-based dispatch (most specific first)
-    if (el.matches('blockquote.callout') || el.matches('div.callout-box')) {
-      return renderCallout(el);
-    }
-    if (el.matches('aside.sidenote')) {
-      return renderSidenote(el);
-    }
-    if (el.matches('div.codeblock')) {
-      return renderCodeblock(el);
-    }
-    if (el.matches('figure.framed')) {
-      return renderFigure(el);
-    }
-    if (el.matches('div.table-wrap')) {
-      return Array.from(el.children).map(c => walkBlock(c, skip)).join('');
-    }
-    if (el.matches('table')) {
-      return renderTable(el);
-    }
-    if (el.matches('dl.meta')) {
-      return ''; // emitted as frontmatter
-    }
-    if (el.matches('dl')) {
-      return renderDl(el);
-    }
-    if (el.matches('p.eyebrow')) {
-      return ''; // not represented in source markdown
-    }
-    if (el.matches('p.section-lede')) {
-      // The HTML wraps the lede in <em>; walk into it so we don't double-wrap
-      // and produce **bold** when the source was *italic*.
-      const em = el.querySelector(':scope > em');
-      const text = em ? inlineWalk(em).trim() : inlineWalk(el).trim();
-      return `*${text}*\n\n`;
-    }
-    if (el.matches('p.pullquote')) {
-      return `> ${inlineWalk(el).trim()}\n\n`;
-    }
-    if (el.matches('p.lede')) {
-      return `> ${inlineWalk(el).trim()}\n\n`;
-    }
-    if (el.matches('section, main, article, header, .end-actions')) {
-      return Array.from(el.children).map(c => walkBlock(c, skip)).join('');
-    }
-
-    const tag = el.tagName.toLowerCase();
-    switch (tag) {
-      case 'h1': return `\n# ${inlineWalk(el).trim()}\n\n`;
-      case 'h2': return `\n## ${inlineWalk(el).trim()}\n\n`;
-      case 'h3': return `\n### ${inlineWalk(el).trim()}\n\n`;
-      case 'h4': return `\n#### ${inlineWalk(el).trim()}\n\n`;
-      case 'h5': return `\n##### ${inlineWalk(el).trim()}\n\n`;
-      case 'h6': return `\n###### ${inlineWalk(el).trim()}\n\n`;
-      case 'p':  return `${inlineWalk(el).trim()}\n\n`;
-      case 'pre': return `\n\`\`\`\n${el.textContent.trim()}\n\`\`\`\n\n`;
-      case 'ul':
-      case 'ol': return renderList(el) + '\n\n';
-      case 'blockquote': {
-        const inner = Array.from(el.childNodes).map(n => walkBlock(n, skip)).join('').trim();
-        return inner.split('\n').map(l => l.length ? `> ${l}` : '>').join('\n') + '\n\n';
-      }
-      case 'hr': return '\n---\n\n';
-      case 'aside':
-      case 'div':
-      case 'span':
-        return Array.from(el.childNodes).map(n => walkBlock(n, skip)).join('');
-      case 'figure':
-      case 'figcaption':
-      case 'svg':
-        return '';
-      default:
-        return Array.from(el.childNodes).map(n => walkBlock(n, skip)).join('');
-    }
-  }
-
-  // Nested lists and block children are indented under the item's marker.
-  function renderList(listEl) {
-    const ordered = listEl.tagName === 'OL';
-    let n = parseInt(listEl.getAttribute('start') || '1', 10);
-    return Array.from(listEl.children).map(li => {
-      const marker = ordered ? `${n++}. ` : '- ';
-      const pad = ' '.repeat(marker.length);
-      const indent = text => text.split('\n').map(l => (l ? pad + l : l)).join('\n');
-      const lead = document.createElement('span');
-      let out = '';
-      li.childNodes.forEach(child => {
-        if (child.nodeType === 1 && /^(UL|OL)$/.test(child.tagName)) {
-          out += '\n' + indent(renderList(child));
-        } else if (child.nodeType === 1 && /^(P|DIV|PRE|BLOCKQUOTE|TABLE|FIGURE|DL)$/.test(child.tagName)) {
-          out += '\n\n' + indent(walkBlock(child, null).trim());
-        } else {
-          lead.appendChild(child.cloneNode(true));
-        }
-      });
-      return marker + inlineWalk(lead).trim() + out;
-    }).join('\n');
-  }
-
-  function renderCallout(el) {
-    const type = (el.dataset.callout || 'note').toUpperCase();
-    let bodyEl = el.querySelector('.callout-box__body');
-    if (!bodyEl) {
-      bodyEl = el.cloneNode(true);
-      bodyEl.querySelectorAll('.callout__label, .callout-box__icon, svg').forEach(n => n.remove());
-    }
-    // Render body as block content, then prefix lines with `>`.
-    const parts = [];
-    for (const child of bodyEl.childNodes) {
-      const piece = walkBlock(child, null);
-      if (piece) parts.push(piece);
-    }
-    const inner = parts.join('').replace(/\n{3,}/g, '\n\n').trim();
-    if (!inner) return `> [${type}]\n\n`;
-    const lines = inner.split('\n');
-    const out = lines.map((l, i) => {
-      if (i === 0) return l.length ? `> [${type}] ${l}` : `> [${type}]`;
-      return l.length ? `> ${l}` : '>';
-    }).join('\n');
-    return out + '\n\n';
-  }
-
-  function renderSidenote(el) {
-    const numEl = el.querySelector('.sidenote__num');
-    const num = numEl ? numEl.textContent.trim() : '';
-    // If a matching footnote definition exists in the formal section, skip this — the Footnotes
-    // section is the canonical source and will be appended at the end.
-    if (num && document.getElementById(`fn${num}`)) return '';
-    const clone = el.cloneNode(true);
-    const cn = clone.querySelector('.sidenote__num');
-    if (cn) cn.remove();
-    const text = inlineWalk(clone).trim();
-    if (!text) return '';
-    return num ? `\n[^${num}]: ${text}\n\n` : `\n> ${text}\n\n`;
-  }
-
-  function renderCodeblock(el) {
-    const lang = el.dataset.lang || el.getAttribute('data-lang') || '';
-    const pathEl = el.querySelector('.codeblock__path');
-    const codeEl = el.querySelector('pre code');
-    if (!codeEl) return '';
-    let code = codeEl.textContent.replace(/\s+$/, '');
-    if (pathEl && pathEl.textContent.trim()) {
-      const path = pathEl.textContent.trim();
-      const firstLine = code.split('\n', 1)[0] || '';
-      // Don't double-prepend if the path already appears in the first line.
-      if (!firstLine.includes(path)) {
-        code = `// ${path}\n${code}`;
-      }
-    }
-    return `\n\`\`\`${lang}\n${code}\n\`\`\`\n\n`;
-  }
-
-  function renderFigure(el) {
-    const cap = el.querySelector('figcaption');
-    const caption = cap ? cap.textContent.trim() : '';
-    const img = el.querySelector('img[data-origin]');
-    if (img) return `\n![${caption}](${img.dataset.origin})\n\n`;
-    // Prefer the SVG <title> as the slug source — it's the chart's semantic name,
-    // typically shorter than the figcaption, and matches the convention used in
-    // the source markdown anchors. Fall back to the figcaption if absent.
-    const svgTitle = el.querySelector('svg > title, svg title');
-    const slugSource = (svgTitle ? svgTitle.textContent : caption) || 'chart';
-    const slug = slugSource.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-    const target = slug ? `chart-${slug}` : 'chart';
-    return `\n![${caption}](#${target})\n\n`;
-  }
-
-  function renderTable(el) {
-    const headRow = el.querySelector('thead tr');
-    if (!headRow) return '';
-    const headers = Array.from(headRow.children);
-    const headerLine = '| ' + headers.map(th => inlineWalk(th).trim()).join(' | ') + ' |';
-    const sepLine = '|' + headers.map(th => th.classList.contains('num') ? '---:' : '---').join('|') + '|';
-    const bodyRows = Array.from(el.querySelectorAll('tbody tr')).map(tr =>
-      '| ' + Array.from(tr.children).map(td => inlineWalk(td).trim()).join(' | ') + ' |'
-    );
-    return [headerLine, sepLine, ...bodyRows].join('\n') + '\n\n';
-  }
-
-  function renderDl(el) {
-    const items = Array.from(el.children);
-    const blocks = [];
-    let i = 0;
-    while (i < items.length) {
-      if (items[i].tagName === 'DT') {
-        const term = inlineWalk(items[i]).trim();
-        const defs = [];
-        i++;
-        while (i < items.length && items[i].tagName === 'DD') {
-          defs.push(`: ${inlineWalk(items[i]).trim()}`);
-          i++;
-        }
-        blocks.push(term + '\n' + defs.join('\n'));
-      } else {
-        i++;
-      }
-    }
-    return blocks.join('\n\n') + '\n\n';
-  }
-
-  document.getElementById('save-md').addEventListener('click', saveMarkdown);
-  const endLink = document.getElementById('save-md-end');
-  if (endLink) endLink.addEventListener('click', (e) => { e.preventDefault(); saveMarkdown(); });
-
-  /* ---------- Toast ---------- */
-  const toast = document.getElementById('toast');
-  let toastTimer = null;
-  function showToast(html) {
-    toast.innerHTML = html;
-    toast.setAttribute('data-visible', 'true');
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => toast.setAttribute('data-visible', 'false'), 2500);
-  }
-
   /* ---------- Keyboard shortcuts ---------- */
   // / = focus first ToC link
-  // t = toggle theme
-  // s = save as MD
   // g 1..9 = jump to nth top-level section
   /* ---------- Lightbox ---------- */
   const lightbox = document.getElementById('lightbox');
@@ -2124,33 +1400,14 @@ First paragraph of the article body.
       return;
     }
 
-    // Alt/Option-modified shortcuts work even while typing inside the editable article,
-    // so you can save without leaving edit mode. macOS produces dead keys for Option+E
-    // (acute accent) and Option+S (ß), so match on e.code, not e.key.
-    if (e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
-      if (e.code === 'KeyE') {
-        if (editBtn) { e.preventDefault(); editBtn.click(); }
-        return;
-      }
-      if (e.code === 'KeyS') {
-        e.preventDefault();
-        saveMarkdown();
-        return;
-      }
-    }
-
     // Unmodified shortcuts: skip when typing or when a modifier is held.
-    if (e.target.matches('input, textarea, [contenteditable="true"]')) return;
+    if (e.target.matches('input, textarea')) return;
     if (e.metaKey || e.ctrlKey || e.altKey) return;
 
     if (e.key === '/') {
       e.preventDefault();
       const first = document.querySelector('.toc__link');
       if (first) first.focus();
-      return;
-    }
-    if (e.key === 't' || e.key === 'T') {
-      themeBtn.click();
       return;
     }
     if (e.key === 'g' || e.key === 'G') {

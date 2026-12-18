@@ -73,11 +73,15 @@ test('template carries no review, comment or report-switcher machinery', () => {
   }
 });
 
-test('topbar keeps only the theme, edit and save buttons', () => {
-  const bar = TEMPLATE.match(/<div class="topbar">([\s\S]*?)\n<\/div>/);
-  assert.ok(bar, 'topbar missing');
-  const controls = [...bar[1].matchAll(/<(?:button|a)\b[^>]*\bid="([^"]+)"/g)].map(m => m[1]);
-  assert.deepEqual(controls, ['theme-toggle', 'edit-toggle', 'save-md']);
+test('report has no topbar, theme switch, edit mode or Save as MD, and is always light', () => {
+  const r = run('## Section\n\nBody.\n');
+  assert.equal(r.status, 0, r.stderr);
+  for (const needle of ['class="topbar', 'theme-toggle', 'edit-toggle', 'save-md', 'edit-status', 'data-edit-mode',
+    'contentEditable', 'domToMarkdown', 'id="toast"', 'end-actions', 'data-theme', 'prefers-color-scheme',
+    'report-theme', 'Save this report as Markdown']) {
+    assert.ok(!r.html.includes(needle), `rendered report still contains ${needle}`);
+  }
+  assert.match(r.html, /<meta name="color-scheme" content="light">/);
 });
 
 // ---------- system fonts, no external resources ----------
@@ -317,12 +321,6 @@ for (const [name, md] of Object.entries(ROUND_TRIP)) {
     assert.equal(fs.readFileSync(back, 'utf8'), md);
   });
 }
-
-test('Save as MD reads the embedded source without rewriting it', () => {
-  const save = TEMPLATE.match(/function saveMarkdown\(\) \{([\s\S]*?)\n  \}/);
-  assert.ok(save, 'saveMarkdown missing');
-  assert.match(save[1], /md = sourceEl\.value;/);
-});
 
 // ---------- code blocks ----------
 

@@ -30,7 +30,7 @@ test('phase 1: .page-fade-top is fixed at viewport top, non-interactive, gradien
 });
 
 test('phase 1: .page-fade-top is hidden in print', () => {
-  // The existing @media print block hides .topbar, .progress, .skip-link, etc.
+  // The existing @media print block hides .progress, .skip-link, etc.
   // .page-fade-top must be in that list.
   assert.match(
     TEMPLATE,
