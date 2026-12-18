@@ -414,6 +414,18 @@ test('[LEGEND] renders its body as blocks in a quiet legend with no label', () =
   assert.match(TEMPLATE, /\.legend\s*\{[^}]*font-size:\s*0\.875rem/);
 });
 
+test('[SOURCE] renders a small italic caption paragraph, not a callout', () => {
+  const r = run('## A\n\n> [SOURCE] repo / path/File.swift:1-2\n\n```swift File.swift:1-2\nlet a = 1\n```\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<p class="source">repo \/ path\/File\.swift:1-2<\/p><div class="codeblock">/);
+  assert.doesNotMatch(a, /data-callout="source"/);
+  const rule = TEMPLATE.match(/\n\.source \{([^}]*)\}/);
+  assert.ok(rule, '.source rule missing');
+  assert.match(rule[1], /font-style:\s*italic/);
+  assert.match(rule[1], /font-size:\s*0\.8125rem/);
+});
+
 test('#### headings read as bold sub-headings, not small uppercase labels', () => {
   const rule = TEMPLATE.match(/\nh4 \{([^}]*)\}/);
   assert.ok(rule, 'h4 rule missing');

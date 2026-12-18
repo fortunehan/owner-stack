@@ -30,6 +30,7 @@
  *   - blockquotes; with leading [TAG] turns into a callout:
  *       quiet typographic: NOTE, INSIGHT, CAUTION, ASIDE
  *       LEGEND: a quiet, smaller block (paragraphs, lists) for how-to-read notes
+ *       SOURCE: a small italic caption line, e.g. the file and lines a code block comes from
  *       boxed with icon:   INFO, WARNING, TIP, DANGER
  *   - footnotes: [^1] in body, [^1]: text definitions
  *   - definition lists (term + ": " line)
@@ -253,6 +254,7 @@ const CALLOUT_TAGS = {
   ASIDE:   { box: false, label: 'Aside' },
   // block body, no label: explains how to read a table or figure
   LEGEND:  { box: false, label: null, block: true },
+  SOURCE:  { box: false, label: null, caption: true },
   // boxed
   INFO:    { box: true,  label: 'Info',    iconKey: 'info' },
   WARNING: { box: true,  label: 'Warning', iconKey: 'warning' },
@@ -647,6 +649,10 @@ function render(tokens, nextId) {
     }
     if (t.type === 'code') {
       html += renderCode(t.lang, t.filename, t.body);
+      continue;
+    }
+    if (t.type === 'callout' && CALLOUT_TAGS[t.tag].caption) {
+      html += `<p class="source">${inline(t.body)}</p>`;
       continue;
     }
     if (t.type === 'callout' && CALLOUT_TAGS[t.tag].block) {
