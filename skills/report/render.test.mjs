@@ -534,6 +534,28 @@ test('data-origin never carries an absolute path', () => {
   assert.deepEqual(origins, ['../img/x.svg', '../img/x.svg', '../img/x.svg']);
 });
 
+test('the article header shows only the eyebrow and the title, not the summary or a metadata list', () => {
+  const frontmatter = '---\ntitle: SC Mobile API error handling\nsummary: A one-line summary.\neyebrow: Research report\ngenerated_by: Claude\ndate: 2026-12-18\ntags: [a, b]\nsources: 3\nversion: 2\n---\n\n';
+  const r = run('## One\n\nText.\n', { frontmatter });
+  assert.equal(r.status, 0, r.stderr);
+  const header = r.html.match(/<header class="article-header">([\s\S]*?)<\/header>/)[1];
+  assert.match(header, /<p class="eyebrow">Research report<\/p>/);
+  assert.match(header, /<h1>SC Mobile API error handling<\/h1>/);
+  assert.doesNotMatch(header, /class="lede"|class="meta"|reading-time|A one-line summary/);
+});
+
+test('no paragraph gets a drop cap', () => {
+  const r = run('## One\n\nThe first paragraph starts with a letter.\n\n## Two\n\nAnother one.\n');
+  assert.equal(r.status, 0, r.stderr);
+  assert.doesNotMatch(r.html, /class="dropcap"/);
+  assert.doesNotMatch(TEMPLATE, /\.dropcap/);
+});
+
+test('digits use lining numerals so a heading number matches the letter height', () => {
+  assert.match(TEMPLATE, /body \{[^}]*font-variant-numeric:\s*lining-nums/);
+  assert.doesNotMatch(TEMPLATE, /oldstyle-nums|"onum"/);
+});
+
 test('a paragraph that opens with inline code gets no drop cap', () => {
   const r = run('## 二\n\n`33510-13-android-je` 的提交。\n');
   assert.equal(r.status, 0, r.stderr);
