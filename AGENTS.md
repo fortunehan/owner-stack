@@ -13,11 +13,16 @@
 - 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
-跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准，只保留下面这些 fork 独有内容：
+跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准，fork 独有的内容都要保留。
+完整清单以 `git diff upstream/main origin/main` 为准，合并前先看一遍；其中要特别留意的是：
 
 - `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）。
 - `skills/report/` 整个技能；`skills/setup-owner-stack/` 的 `personal` 参数（`SKILL.md` 一节、`sync.py`、`test_sync.py`）。
-- `plugins/owner-dependencies/`；`stack.py` 的 `EXPLICIT_SKILLS` 和对 `craft.md` 的检查；`.github/UPSTREAM.md` “自有内容只在”一行里的 fork 路径和对照表里 fork 加的行。
+- `plugins/owner-dependencies/`。
+- `.github/scripts/stack.py`：`EXPLICIT_SKILLS`、对 `craft.md` 的检查，以及 `update()` 只拉取和补链、**不调用 `sync.py`**。upstream 的 `update()` 会同步共用约定，误取它会把共用约定写回只该有个人约定的全局规则文件；`test_sync.py` 的 `test_stack_update_leaves_rule_files_alone` 守这一条。
+- `.github/UPSTREAM.md`：“自有内容只在”一行里的 fork 路径，对照表里 fork 加的行和扩写的行（如 `hillclimb.md`）。
+- `.github/README.md` 与 `.github/assets/overview-{dark,light}.svg`：安装和克隆地址指向 `fortunehan/owner-stack`，以及 report、依赖插件、`personal` 参数的说明。
+- `.github/workflows/check.yml`（report 与依赖插件的测试和类型检查、Python 3.9 容器任务）和 `upstream.yml`（同步时跑依赖插件测试）。
 
 合并后回看这些内容是否还对得上 owner-mode 的新文本。
 `batch.py` 冲突时以上游版本为底，重新加上 `--repo`：解析参数后、读工作树之前进入该目录，`record` 的相对 `--source` 先转成绝对路径。
