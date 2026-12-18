@@ -121,6 +121,32 @@ class SyncTest(unittest.TestCase):
         self.assertEqual(broken.read_text(encoding="utf-8"), f"{START} -->\n只有开头标记\n")
         self.assertFalse((self.home / ".codex/AGENTS.md").exists())
 
+    def test_stack_update_leaves_rule_files_alone(self):
+        # fork 独有：stack.py update 只拉取和补链，不同步约定（AGENTS.md）。
+        root = SKILL.parents[1]
+        work = self.tmp / "work"
+        for rel in (".github/scripts/stack.py", ".github/UPSTREAM.md"):
+            (work / rel).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(root / rel, work / rel)
+        shutil.copytree(SKILL, work / "skills/setup-owner-stack")
+        env = {**os.environ, "HOME": str(self.home), "GIT_CONFIG_GLOBAL": str(self.home / ".gitconfig"),
+               "GIT_CONFIG_NOSYSTEM": "1"}
+        git = ["git", "-c", "user.name=t", "-c", "user.email=t@example.com"]
+        remote, clone = self.tmp / "remote.git", self.tmp / "clone"
+        for args in (["init", "-q", "-b", "main", str(work)], ["-C", str(work), "add", "-A"],
+                     ["-C", str(work), "commit", "-qm", "x"], ["init", "-q", "--bare", "-b", "main", str(remote)],
+                     ["-C", str(work), "push", "-q", str(remote), "main"], ["clone", "-q", str(remote), str(clone)]):
+            subprocess.run(git + args, env=env, check=True)
+        (self.home / ".codex").mkdir()
+        rules = self.home / ".codex/AGENTS.md"
+        rules.write_text("# 我的规则\n", encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, str(clone / ".github/scripts/stack.py"), "update"],
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(rules.read_text(encoding="utf-8"), "# 我的规则\n")
+
 
 if __name__ == "__main__":
     unittest.main()
