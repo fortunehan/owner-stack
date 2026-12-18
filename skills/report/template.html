@@ -666,6 +666,40 @@ blockquote cite {
 .callout p:last-child { margin-bottom: 0; }
 .callout em { color: var(--text-muted); }
 
+/* Collapsible block (:::details), collapsed by default */
+.details {
+  margin: var(--s-6) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) 0;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.details > summary::-webkit-details-marker { display: none; }
+.details > summary::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid var(--text-subtle);
+  border-bottom: 1.5px solid var(--text-subtle);
+  transform: rotate(-45deg);
+  transition: transform 150ms;
+  flex: none;
+}
+.details[open] > summary::before { transform: rotate(45deg); }
+.details > summary:hover { color: var(--accent); }
+.details[open] { padding-bottom: var(--s-4); }
+.details > .table-wrap:first-of-type { margin-top: var(--s-2); }
+
 /* Legend — how-to-read notes for a table or figure: smaller, lighter, muted */
 .legend {
   margin: var(--s-4) 0 var(--s-6);
@@ -762,6 +796,8 @@ th, td {
 th code, td code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 th a, td a { overflow-wrap: anywhere; }
 td:first-child code { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+/* In a row under a merged first-column cell, the first td is the second column. */
+tr.cont > td:first-child code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
 th {
   font-family: var(--font-ui);
   font-size: 0.6875rem;

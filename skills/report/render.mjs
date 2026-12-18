@@ -34,6 +34,7 @@
  *   - footnotes: [^1] in body, [^1]: text definitions
  *   - definition lists (term + ": " line)
  *   - horizontal rule (---)
+ *   - collapsible block: a ":::details Title" line, Markdown, then a ":::" line
  *   - images: ![caption](url) → framed + zoomable figure; local files are inlined as data URIs
  *
  * Conventions:
@@ -456,7 +457,7 @@ function splitTableRow(row) {
 
 // Lines that end a paragraph instead of continuing it.
 function startsBlock(line) {
-  return /^ {0,3}(#{1,6}\s|>|```|---+\s*$)/.test(line)
+  return /^ {0,3}(#{1,6}\s|>|```|---+\s*$|:::)/.test(line)
     || /^!\[.*\]\(.*\)\s*$/.test(line)
     || (listMarker(line)?.indent ?? 4) <= 3;
 }
@@ -488,6 +489,17 @@ function tokenize(md) {
 
     // hr
     if (/^---+\s*$/.test(line)) { out.push({ type: 'hr' }); i++; continue; }
+
+    // collapsible block, collapsed by default; no nesting
+    const det = line.match(/^:::details\s+(.+?)\s*$/);
+    if (det) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^:::\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      i++; // skip closing :::
+      out.push({ type: 'details', title: det[1], raw: buf.join('\n') });
+      continue;
+    }
 
     // heading
     const h = line.match(/^(#{1,4})\s+(.+?)\s*#*$/);
@@ -649,11 +661,23 @@ function render(tokens, nextId) {
       html += `<blockquote>${inline(t.body).split('\n').map(l => `<p>${l}</p>`).join('')}</blockquote>`;
       continue;
     }
+    if (t.type === 'details') {
+      html += `<details class="details"><summary>${inline(t.title)}</summary>${render(tokenize(t.raw), nextId).html}</details>`;
+      continue;
+    }
     if (t.type === 'table') {
       const thead = '<thead><tr>' + t.header.map((h, k) => `<th${t.aligns[k] === 'right' ? ' class="num"' : ''}>${inline(h)}</th>`).join('') + '</tr></thead>';
-      const tbody = '<tbody>' + t.rows.map(r =>
-        '<tr>' + r.map((c, k) => `<td${t.aligns[k] === 'right' ? ' class="num"' : ''}>${inline(c)}</td>`).join('') + '</tr>'
-      ).join('') + '</tbody>';
+      // Equal neighbouring cells in the first column merge into one cell.
+      const span = t.rows.map(() => 1);
+      for (let k = t.rows.length - 1; k > 0; k--) {
+        if (t.rows[k][0] !== '' && t.rows[k][0] === t.rows[k - 1][0]) { span[k - 1] += span[k]; span[k] = 0; }
+      }
+      const cell = (c, k) => `<td${t.aligns[k] === 'right' ? ' class="num"' : ''}>${inline(c)}</td>`;
+      const tbody = '<tbody>' + t.rows.map((r, n) => {
+        if (span[n] === 0) return '<tr class="cont">' + r.slice(1).map((c, k) => cell(c, k + 1)).join('') + '</tr>';
+        const first = span[n] > 1 ? `<td rowspan="${span[n]}"${t.aligns[0] === 'right' ? ' class="num"' : ''}>${inline(r[0])}</td>` : cell(r[0], 0);
+        return '<tr>' + first + r.slice(1).map((c, k) => cell(c, k + 1)).join('') + '</tr>';
+      }).join('') + '</tbody>';
       html += `<div class="table-wrap"><table>${thead}${tbody}</table></div>`;
       continue;
     }

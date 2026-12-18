@@ -423,6 +423,24 @@ test('#### headings read as bold sub-headings, not small uppercase labels', () =
   assert.match(rule[1], /color:\s*var\(--text\)/);
 });
 
+// ---------- collapsible blocks and merged table cells ----------
+
+test(':::details renders a collapsed block whose body is full Markdown', () => {
+  const r = run('## A\n\nIntro line.\n:::details Reference table\n\n| Kind | Name |\n|---|---|\n| X | `a` |\n\n- note\n:::\n\nAfter.\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<p>Intro line\.<\/p><details class="details"><summary>Reference table<\/summary><div class="table-wrap"><table>[^]*<\/table><\/div><ul><li>note<\/li><\/ul><\/details><p>After\.<\/p>/);
+  assert.doesNotMatch(a, /<details[^>]*\sopen/);
+});
+
+test('equal neighbouring cells in a table\'s first column merge into one cell', () => {
+  const r = run('## A\n\n| Kind | Name |\n|---|---|\n| X | a |\n| X | b |\n| Y | c |\n| X | d |\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<tbody><tr><td rowspan="2">X<\/td><td>a<\/td><\/tr><tr class="cont"><td>b<\/td><\/tr><tr><td>Y<\/td><td>c<\/td><\/tr><tr><td>X<\/td><td>d<\/td><\/tr><\/tbody>/);
+  assert.match(TEMPLATE, /tr\.cont > td:first-child code\s*\{[^}]*white-space:\s*normal/);
+});
+
 // ---------- CJK line joins ----------
 
 test('soft line breaks add no space between CJK text or after full-width punctuation; elsewhere they do', () => {
