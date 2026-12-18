@@ -109,6 +109,23 @@ test('wide tables scroll inside their own box at every width', () => {
   assert.match(rule[1], /overflow-x:\s*auto/);
 });
 
+test('desktop layout pins the ToC to the left and gives the article the rest of the width', () => {
+  const desktop = TEMPLATE.match(/@media \(min-width: 1024px\) \{\s*\.layout \{([^}]*)\}/);
+  assert.ok(desktop, 'desktop .layout rule missing');
+  assert.match(desktop[1], /grid-template-columns:\s*220px minmax\(0, 1fr\);/);
+  assert.match(desktop[1], /justify-content:\s*start/);
+  assert.doesNotMatch(TEMPLATE, /grid-template-columns:\s*220px minmax\(0, 68ch\) 240px/, 'right rail column still present');
+  const article = TEMPLATE.match(/\n\.article \{([^}]*)\}/);
+  assert.ok(article, '.article rule missing');
+  assert.doesNotMatch(article[1], /max-width:\s*68ch/);
+});
+
+test('inline code in table cells wraps so tables fit the article width', () => {
+  assert.match(TEMPLATE, /th code, td code \{[^}]*white-space:\s*normal/);
+  assert.match(TEMPLATE, /td:first-child code \{[^}]*white-space:\s*nowrap/);
+  assert.doesNotMatch(TEMPLATE, /calc\(50vw \+ 34ch/, 'old right-rail table breakout still present');
+});
+
 // ---------- CJK anchors ----------
 
 test('CJK headings get ids that keep the characters, and the ToC links to them', () => {

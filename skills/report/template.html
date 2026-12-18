@@ -281,18 +281,15 @@ a.topbar__btn { text-decoration: none; }
   max-width: 100%;
   padding: var(--s-24) var(--s-6) var(--s-16);
 }
+/* From 1024px the ToC sits at the left edge and the article takes the rest of
+   the width, so wide tables fit without scrolling. Prose keeps a reading
+   measure through the .article rules below. */
 @media (min-width: 1024px) {
   .layout {
-    grid-template-columns: 220px minmax(0, 68ch);
-    column-gap: var(--s-12);
-    justify-content: center;
-    padding: var(--s-24) var(--s-8);
-  }
-}
-@media (min-width: 1280px) {
-  .layout {
-    grid-template-columns: 220px minmax(0, 68ch) 240px;
-    column-gap: var(--s-12);
+    grid-template-columns: 220px minmax(0, 1fr);
+    column-gap: var(--s-8);
+    justify-content: start;
+    padding: var(--s-24) var(--s-8) var(--s-24) var(--s-6);
   }
 }
 
@@ -403,19 +400,17 @@ a.topbar__btn { text-decoration: none; }
 }
 
 /* ---------- Sidenote rail ---------- */
-.sidenote-rail {
-  position: relative;
-}
-@media (max-width: 1279px) {
-  .sidenote-rail { display: none; }
-}
+.sidenote-rail { display: none; }
 
 /* ---------- Article ---------- */
 .article {
-  max-width: 68ch;
-  margin: 0 auto;
-  position: relative; /* so sidenotes can absolute-position into the right rail */
+  max-width: none;
+  margin: 0;
+  position: relative;
 }
+/* Prose keeps a readable line length; tables, figures and code use the full width. */
+.article :is(p, ul, ol, dl, blockquote) { max-width: 110ch; }
+.article :is(td, th) :is(p, ul, ol, dl, blockquote) { max-width: none; }
 
 .article-header { margin-bottom: var(--s-16); }
 
@@ -651,7 +646,7 @@ dl.def dd { margin: 0; color: var(--text-muted); }
   white-space: nowrap;
 }
 /* On phones a long path or branch name in prose must wrap instead of widening
-   the page; table cells keep it whole because the table scrolls. */
+   the page. */
 @media (max-width: 767px) {
   :is(p, li, dd, blockquote) > code { white-space: normal; overflow-wrap: anywhere; }
 }
@@ -894,27 +889,15 @@ blockquote cite {
   --cb-fg:     oklch(0.80 0.14 25);
 }
 
-/* Tables. Premise: tables are document figures, not prose. They claim more
-   width than the 68ch body column whenever the layout grid offers room, and
-   prose inside them wraps on word boundaries — only inline code and links
-   are allowed to break anywhere. */
+/* Tables. Premise: tables are document figures, not prose. They take the
+   full article width, which is wider than the prose measure, and prose inside
+   them wraps on word boundaries — only inline code and links are allowed to
+   break anywhere. */
 .table-wrap {
   margin: var(--s-8) 0;
   position: relative;
   /* A table wider than the space it gets scrolls by itself, never the page. */
   overflow-x: auto;
-}
-/* By default at ≥1280px tables breakout into the empty right rail.
-   Opt out per-table with <table class="narrow">.
-   Assumes no sidenote rendered at the same vertical span. */
-@media (min-width: 1280px) {
-  /* Fill the right rail; a table wider than that keeps growing into the free
-     space right of the layout (up to 50vw + half the 68ch column), then scrolls. */
-  .table-wrap:not(:has(> table.narrow)):not(.narrow) {
-    width: max-content;
-    min-width: calc(100% + 240px + var(--s-12));
-    max-width: max(calc(100% + 240px + var(--s-12)), calc(50vw + 34ch - var(--s-12)));
-  }
 }
 table {
   width: 100%;
@@ -929,9 +912,12 @@ th, td {
   border-bottom: 1px solid var(--rule);
   vertical-align: top;
 }
-/* Long unbreakable tokens (inline code, URLs) are allowed to split.
-   Plain prose stays on word boundaries. */
-th code, td code, th a, td a { overflow-wrap: anywhere; }
+/* Long unbreakable tokens (inline code, URLs) are allowed to split so a table
+   fits the article width. Plain prose stays on word boundaries. The first
+   column usually names the row, so its code stays on one line. */
+th code, td code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+th a, td a { overflow-wrap: anywhere; }
+td:first-child code { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
 th {
   font-family: var(--font-ui);
   font-size: 0.6875rem;
@@ -1103,23 +1089,12 @@ figure.framed .zoomable:focus-visible {
   margin-right: var(--s-2);
   letter-spacing: 0.05em;
 }
-@media (min-width: 1280px) {
-  .sidenote {
-    position: absolute;
-    left: calc(100% + var(--s-8));
-    width: 240px;
-    max-width: calc(100vw - 68ch - 220px - 12rem);
-    margin: 0;
-    padding: 0;
-  }
-}
-@media (max-width: 1279px) {
-  .sidenote {
-    display: block;
-    margin: var(--s-4) 0 var(--s-6) var(--s-4);
-    padding-left: var(--s-4);
-    border-left: 1px solid var(--rule);
-  }
+/* No right rail: sidenotes render inline under their paragraph at every width. */
+.sidenote {
+  display: block;
+  margin: var(--s-4) 0 var(--s-6) var(--s-4);
+  padding-left: var(--s-4);
+  border-left: 1px solid var(--rule);
 }
 
 /* Footnote refs / hover popovers */
