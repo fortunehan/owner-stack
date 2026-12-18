@@ -434,6 +434,50 @@ class OwnerTest(unittest.TestCase):
             else:
                 path.write_bytes(original)
 
+    def test_archive_without_remote(self):
+        # 没有 remote 的仓库只能合回主检出所在的本地主干；有 remote 时本地分支可能落后，仍只认远端引用。
+        url = self.call('git', 'remote', 'get-url', 'origin').strip()
+        self.call('git', 'remote', 'remove', 'origin')
+        self.call('git', 'switch', '-q', '-c', 'trunk')
+        work = self.home / 'work'
+        self.call('git', 'worktree', 'add', '-q', '-b', 'ticket', work, 'HEAD')
+        head = self.call('git', 'rev-parse', 'HEAD').strip()
+        check = (sys.executable, TOOLS / 'archive_check.py', work)
+        self.call(*check, 'trunk', head)
+        self.call(*check, 'refs/heads/trunk', head)
+        # 交付分支自己不是主干：比自己永远“不变”。
+        for target in ('ticket', 'HEAD', '@', 'HEAD^'):
+            self.call(*check, target, head, ok=False)
+        self.call('git', 'branch', 'other', head)
+        self.call(*check, 'other', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', 'HEAD^')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', head)
+        # 只配在主检出上的 remote 也算仓库有 remote。
+        self.call('git', 'config', 'extensions.worktreeConfig', 'true')
+        self.call('git', 'config', '--worktree', 'remote.origin.url', url)
+        self.assertEqual(self.call('git', 'remote', cwd=work), '')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'config', '--worktree', '--unset', 'remote.origin.url')
+        self.call(*check, 'trunk', head)
+        # 主检出不在分支上，或硬切到交付分支，都认不出主干。
+        self.call('git', 'switch', '-q', '--detach')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'switch', '-q', '--ignore-other-worktrees', 'ticket')
+        for target in ('ticket', 'HEAD'):
+            self.call(*check, target, head, ok=False)
+        self.call('git', 'switch', '-q', 'trunk')
+        # 裸仓库没有主检出：它的 HEAD 不代表主干。
+        bare, bare_work = self.home / 'bare.git', self.home / 'bare-work'
+        self.call('git', 'init', '-q', '--bare', '-b', 'ticket', bare)
+        self.call('git', 'push', '-q', bare, 'trunk', 'ticket')
+        self.call('git', 'worktree', 'add', '-q', bare_work, 'ticket', cwd=bare)
+        bare_check = (sys.executable, TOOLS / 'archive_check.py', bare_work)
+        for target in ('ticket', 'HEAD', 'trunk'):
+            self.call(*bare_check, target, head, ok=False)
+        self.call('git', 'remote', 'add', 'origin', url)
+        self.call(*check, 'trunk', head, ok=False)
+
     def test_link(self):
         first = self.home / '.claude/skills/paseo-owner'
         second = self.home / '.gemini/config/skills/paseo-owner'
