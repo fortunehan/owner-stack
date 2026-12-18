@@ -27,13 +27,23 @@ def check_clean(root):
         check_clean(module)
 
 
+def branch_of(root):
+    result = subprocess.run(['git', '--no-optional-locks', '-C', root, 'symbolic-ref', '-q', 'HEAD'],
+                            capture_output=True, text=True)
+    return result.stdout.rstrip('\n')
+
+
 def check_local_trunk(work, ref):
     """没有 remote 时，本地主干就是主检出当前所在的分支；交付分支和别的分支都不算。"""
-    main = Path(git_at(work, 'worktree', 'list', '--porcelain', '-z').split('\0', 1)[0].removeprefix('worktree '))
+    first = git_at(work, 'worktree', 'list', '--porcelain', '-z').split('\0\0', 1)[0].split('\0')
+    if 'bare' in first:
+        sys.exit('裸仓库没有主检出，认不出本地主干')
+    main = Path(first[0].removeprefix('worktree '))
     if git_at(work, 'remote') or git_at(main, 'remote'):
         sys.exit('仓库有 remote，需要已刷新的远端主干引用')
-    trunk = subprocess.run(['git', '--no-optional-locks', '-C', main, 'symbolic-ref', '-q', 'HEAD'],
-                           capture_output=True, text=True).stdout.rstrip('\n')
+    if ref == branch_of(work):
+        sys.exit('本地目标不能是交付工作树自己的分支')
+    trunk = branch_of(main)
     if ref != trunk:
         sys.exit(f'本地目标须是主检出所在的主干分支：{trunk or "主检出不在分支上"}')
 
