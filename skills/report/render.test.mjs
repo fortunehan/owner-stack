@@ -414,6 +414,15 @@ test('[LEGEND] renders its body as blocks in a quiet legend with no label', () =
   assert.match(TEMPLATE, /\.legend\s*\{[^}]*font-size:\s*0\.875rem/);
 });
 
+test('#### headings read as bold sub-headings, not small uppercase labels', () => {
+  const rule = TEMPLATE.match(/\nh4 \{([^}]*)\}/);
+  assert.ok(rule, 'h4 rule missing');
+  assert.doesNotMatch(rule[1], /text-transform:\s*uppercase/);
+  assert.match(rule[1], /font-size:\s*1\.125rem/);
+  assert.match(rule[1], /font-weight:\s*600/);
+  assert.match(rule[1], /color:\s*var\(--text\)/);
+});
+
 // ---------- CJK line joins ----------
 
 test('soft line breaks add no space between CJK text or after full-width punctuation; elsewhere they do', () => {
