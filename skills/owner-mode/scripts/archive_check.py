@@ -27,6 +27,17 @@ def check_clean(root):
         check_clean(module)
 
 
+def check_local_trunk(work, ref):
+    """没有 remote 时，本地主干就是主检出当前所在的分支；交付分支和别的分支都不算。"""
+    main = Path(git_at(work, 'worktree', 'list', '--porcelain', '-z').split('\0', 1)[0].removeprefix('worktree '))
+    if git_at(work, 'remote') or git_at(main, 'remote'):
+        sys.exit('仓库有 remote，需要已刷新的远端主干引用')
+    trunk = subprocess.run(['git', '--no-optional-locks', '-C', main, 'symbolic-ref', '-q', 'HEAD'],
+                           capture_output=True, text=True).stdout.rstrip('\n')
+    if ref != trunk:
+        sys.exit(f'本地目标须是主检出所在的主干分支：{trunk or "主检出不在分支上"}')
+
+
 def check(work, target, commit):
     def git(*args):
         return git_at(work, *args)
@@ -38,9 +49,10 @@ def check(work, target, commit):
     if git('rev-parse', 'HEAD') != commit:
         sys.exit('HEAD 与交付提交不同')
     ref = git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', target)
-    local = ref.startswith('refs/heads/') and not git('remote')
-    if not (ref.startswith('refs/remotes/') or local):
-        sys.exit('需要已刷新的远端主干引用；仓库没有 remote 时用本地主干分支')
+    if ref.startswith('refs/heads/'):
+        check_local_trunk(work, ref)
+    elif not ref.startswith('refs/remotes/'):
+        sys.exit('需要已刷新的远端主干引用；仓库没有 remote 时用主检出所在的本地主干')
     check_clean(work)
     base = git('rev-parse', '--verify', ref)
     if git('merge-tree', '--write-tree', base, commit) != git('rev-parse', base + '^{tree}'):
