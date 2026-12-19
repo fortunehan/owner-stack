@@ -481,6 +481,11 @@ test('a matrix block with a missing file, bad JSON or an unknown kind fails with
   assert.match(bad.stderr, /matrix.*JSON/i);
   const obj = JSON.parse(MATRIX_FIXTURE);
   obj.cells.a.s401[0].kind = 'NOPE';
+  const badState = JSON.parse(MATRIX_FIXTURE);
+  badState.cells.a.s401[0].state = 'weird';
+  const st = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': JSON.stringify(badState) } });
+  assert.notEqual(st.status, 0);
+  assert.match(st.stderr, /matrix.*state/i);
   const kind = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': JSON.stringify(obj) } });
   assert.notEqual(kind.status, 0);
   assert.match(kind.stderr, /matrix.*kind/i);

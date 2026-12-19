@@ -722,36 +722,101 @@ blockquote cite {
   overflow-wrap: anywhere;
 }
 
-/* Matrix explorer — filterable table and list built from embedded JSON */
-.matrix { margin: var(--s-6) 0 var(--s-8); font-family: var(--font-ui); }
-.matrix__bar { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
-.matrix__row, .matrix__field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
-.matrix__label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.10em; text-transform: uppercase; color: var(--text-muted); margin-right: var(--s-2); }
-.matrix__chip, .matrix__tab, .matrix__reset {
-  font: inherit; font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); background: transparent;
-  border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0.25rem 0.7rem; cursor: pointer;
-}
-.matrix__chip:hover, .matrix__tab:hover, .matrix__reset:hover { color: var(--text); border-color: var(--text-muted); }
-.matrix__chip[aria-pressed="true"], .matrix__tab[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
-.matrix__tabs { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); margin-right: var(--s-4); }
-.matrix[data-view="table"] .matrix__listonly, .matrix[data-view="list"] .matrix__groups { display: none; }
-.matrix__select, .matrix__search { font: inherit; font-size: 0.8125rem; color: var(--text); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 4px; padding: 0.25rem 0.5rem; }
-.matrix__search { min-width: 12rem; }
-.matrix__toggle { font-size: 0.75rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer; }
-.matrix__count { margin-left: auto; font-size: 0.75rem; color: var(--text-subtle, var(--text-muted)); }
-.matrix .table-wrap { margin: var(--s-4) 0 0; }
-.matrix__entry { margin: 0 0 var(--s-3); }
-.matrix__entry:last-child { margin-bottom: 0; }
-.matrix__entry--gap { color: var(--text-muted); }
-.matrix__kind { font-weight: 600; color: var(--text); }
+/* Matrix explorer — heat map overview, readable tables, filters and detail cards built from embedded JSON */
+.matrix { margin: var(--s-6) 0 var(--s-8); font-family: var(--font-ui); --mx-handled: oklch(0.55 0.09 165); --mx-partial: oklch(0.80 0.12 85); --mx-gap: oklch(0.52 0.16 30); }
+:where(.matrix) :is(button, input, select) { font-family: inherit; }
+.matrix__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.matrix__seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 6px; overflow: hidden; }
+.matrix__segbtn { font-size: 0.8125rem; padding: 0.35rem 0.9rem; color: var(--text-muted); background: transparent; border: 0; border-right: 1px solid var(--rule-strong); cursor: pointer; }
+.matrix__segbtn:last-child { border-right: 0; }
+.matrix__segbtn:hover { color: var(--text); }
+.matrix__segbtn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.matrix__search { flex: 1 1 14rem; min-width: 10rem; font-size: 0.875rem; color: var(--text); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 0.4rem 0.7rem; }
+.matrix__clear { font-size: 0.8125rem; color: var(--accent); background: transparent; border: 0; padding: 0.35rem 0.4rem; cursor: pointer; text-decoration: underline; }
+.matrix__clear[hidden], .matrix__pills[hidden] { display: none; }
+.matrix__filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
+.matrix__menu { position: relative; }
+.matrix__menusum { list-style: none; cursor: pointer; font-size: 0.8125rem; color: var(--text-muted); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 0.35rem 0.7rem; background: var(--bg); }
+.matrix__menusum::-webkit-details-marker { display: none; }
+.matrix__menusum::after { content: " ▾"; }
+.matrix__menu.is-active > .matrix__menusum, .matrix__menu[open] > .matrix__menusum { color: var(--accent); border-color: var(--accent); }
+.matrix__menupanel { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 14rem; max-height: 22rem; overflow: auto; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; box-shadow: 0 6px 20px oklch(0.3 0.02 85 / 0.14); }
+.matrix__menuhead { margin: var(--s-2) 0 0.15rem; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.matrix__menuitem { display: block; padding: 0.15rem 0; font-size: 0.8125rem; color: var(--text); white-space: nowrap; cursor: pointer; }
+.matrix__kinds { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.matrix__chip { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0.25rem 0.65rem; cursor: pointer; }
+.matrix__chip:hover { color: var(--text); border-color: var(--text-muted); }
+.matrix__chip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.matrix__chipkey { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; font-size: 0.625rem; font-weight: 700; border-radius: 3px; background: var(--bg-elevated); color: var(--text); }
+.matrix__count { margin-left: auto; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__pills { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: var(--s-3); }
+.matrix__pill { font-size: 0.75rem; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 999px; padding: 0.15rem 0.6rem; cursor: pointer; }
+.matrix__pill:hover { background: var(--bg); }
+.matrix__stage { margin-top: var(--s-4); }
+.matrix .table-wrap { margin: var(--s-3) 0 0; }
+
+/* overview heat map */
+.matrix__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__legendlabel { margin-right: 0.2rem; }
+.matrix__legenditem { display: inline-flex; align-items: center; gap: 0.3rem; }
+.matrix__legendsep { flex-basis: 100%; height: 0; }
+.matrix__heat { table-layout: fixed; border-collapse: separate; border-spacing: 3px; width: 100%; }
+.matrix__heat th, .matrix__heat td { padding: 0; border: 0; vertical-align: middle; }
+.matrix__corner { width: 9.5rem; }
+.matrix__ghead { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 0.2rem 0 0.35rem; border-bottom: 2px solid var(--rule-strong); }
+.matrix__hbtn { display: block; width: 100%; font-size: 0.6875rem; line-height: 1.25; color: var(--text-muted); background: transparent; border: 0; border-radius: 4px; padding: 0.3rem 0.15rem; cursor: pointer; overflow-wrap: anywhere; text-align: center; letter-spacing: 0; text-transform: none; font-weight: 500; }
+.matrix__hbtn--row { text-align: left; font-size: 0.75rem; padding: 0.3rem 0.4rem; color: var(--text); }
+.matrix__hbtn:hover { background: var(--bg-elevated); color: var(--text); }
+.matrix__hbtn.is-sel { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.matrix__cell { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 2px; width: 100%; min-height: 2.4rem; padding: 3px; background: var(--bg-elevated); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.matrix__cell:hover { border-color: var(--text-muted); }
+.matrix__cell.is-sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.matrix__cell.is-empty { background: transparent; cursor: default; }
+.matrix__tile { display: inline-grid; place-items: center; box-sizing: border-box; width: 1.05rem; height: 1.05rem; font-size: 0.5625rem; font-weight: 700; line-height: 1; border-radius: 3px; border: 1.5px solid transparent; }
+.matrix__tile--handled { background: var(--mx-handled); color: #fff; }
+.matrix__tile--partial { background: var(--mx-partial); color: oklch(0.3 0.04 85); }
+.matrix__tile--gap { background: transparent; border-color: var(--mx-gap); color: var(--mx-gap); }
+.matrix__tile--neutral { background: var(--bg-elevated); border-color: var(--rule-strong); color: var(--text); }
+.matrix__tile--inferred { outline: 1.5px dashed var(--text); outline-offset: 1px; }
 .matrix__none { color: var(--rule-strong); }
-.matrix__empty { margin: var(--s-4) 0; color: var(--text-muted); font-size: 0.875rem; }
-.matrix__ev { margin-top: 0.2rem; font-size: 0.75rem; color: var(--text-muted); }
-.matrix__ev summary { cursor: pointer; }
-.matrix__ev ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
-.matrix__ev li { margin: 0 0 0.2rem; }
-.matrix__copy { font: inherit; font-size: 0.6875rem; margin-left: 0.4rem; padding: 0 0.4rem; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; cursor: pointer; }
+.matrix__hint { margin: var(--s-4) 0 0; font-size: 0.875rem; color: var(--text-muted); }
+
+/* detail cards */
+.matrix__detail { margin-top: var(--s-4); }
+.matrix__detailbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--rule); }
+.matrix__detailhead { font-size: 0.9375rem; margin-right: auto; }
+.matrix__detailcount { color: var(--text-muted); font-size: 0.8125rem; }
+.matrix__cards { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.matrix__card { padding: var(--s-3) var(--s-4); background: var(--bg-elevated); border-left: 3px solid var(--rule-strong); border-radius: 0 4px 4px 0; }
+.matrix__card--handled { border-left-color: var(--mx-handled); }
+.matrix__card--partial { border-left-color: var(--mx-partial); }
+.matrix__card--gap { border-left-color: var(--mx-gap); }
+.matrix__cardhead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.8125rem; }
+.matrix__cardwhere { margin-right: auto; }
+.matrix__badge { font-size: 0.6875rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--rule-strong); color: var(--text-muted); }
+.matrix__badge--handled { border-color: var(--mx-handled); color: var(--mx-handled); }
+.matrix__badge--partial { border-color: oklch(0.6 0.12 85); color: oklch(0.45 0.1 85); }
+.matrix__badge--gap { border-color: var(--mx-gap); color: var(--mx-gap); }
+.matrix__badge--inferred { border-style: dashed; }
+.matrix__cardtext { margin: 0.4rem 0 0; font-size: 0.875rem; line-height: 1.55; }
+.matrix__evlist { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__evlist li { margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.matrix__copy { margin-left: 0.4rem; padding: 0 0.4rem; font-size: 0.6875rem; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; cursor: pointer; }
 .matrix__copy:hover { color: var(--accent); border-color: var(--accent); }
+.matrix__empty { margin: var(--s-4) 0; color: var(--text-muted); font-size: 0.875rem; }
+
+/* table view */
+.matrix__tablebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.matrix__tbl { table-layout: fixed; }
+.matrix__rowlabel { width: 6.5rem; font-weight: 600; }
+.matrix__entry { margin: 0 0 var(--s-3); padding-left: 0.5rem; border-left: 3px solid var(--rule-strong); cursor: pointer; }
+.matrix__entry:last-child { margin-bottom: 0; }
+.matrix__entry--handled { border-left-color: var(--mx-handled); }
+.matrix__entry--partial { border-left-color: var(--mx-partial); }
+.matrix__entry--gap { border-left-color: var(--mx-gap); color: var(--text-muted); }
+.matrix__clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.matrix__entry.is-open .matrix__clamp { display: block; }
+.matrix__kind { font-weight: 600; color: var(--text); }
 
 /* Callouts — boxed variants (INFO / WARNING / TIP / DANGER)
    Subtle low-chroma tinted bg + thin colored border + icon. Not alert boxes. */
@@ -1473,7 +1538,10 @@ First paragraph of the article body.
   // g 1..9 = jump to nth top-level section
   /* ---------- Matrix explorers ---------- */
   // A ```matrix block embeds JSON: rows, columns (grouped), kinds and cells.
-  // The explorer builds a filterable table view and a flat list view from it.
+  // Overview: a heat map (rows x columns, one small tile per kind) that you
+  // click to read the entries behind it. Table: the same data as readable
+  // tables, one group at a time. Filters, search and active-filter pills
+  // apply to both.
   function initMatrix(root) {
     const dataEl = root.querySelector('script.matrix__data');
     let data;
@@ -1482,11 +1550,17 @@ First paragraph of the article body.
     const tx = (k, d) => (ui[k] === undefined ? d : ui[k]);
     const groups = [];
     data.columns.forEach(c => { const g = c.group || ''; if (!groups.includes(g)) groups.push(g); });
-    const kindLabel = {};
-    data.kinds.forEach(k => { kindLabel[k.id] = k.label; });
-    const colTitle = {};
-    data.columns.forEach(c => { colTitle[c.id] = c.title; });
-    const state = { view: 'table', group: groups[0], rows: new Set(), kinds: new Set(), column: '', gaps: false, inferred: false, evidence: false, q: '' };
+    const kind = {};
+    data.kinds.forEach(k => { kind[k.id] = { label: k.label, short: k.short || k.label.charAt(0) }; });
+    const col = {};
+    data.columns.forEach(c => { col[c.id] = c; });
+    const rowById = {};
+    data.rows.forEach(r => { rowById[r.id] = r; });
+    const STATES = { handled: tx('stateHandled', 'Handled'), partial: tx('statePartial', 'Range only'), gap: tx('stateGap', 'No explicit branch') };
+    const stateOf = e => e.state || (/^—/.test(e.text) ? 'gap' : 'handled');
+    const searchedOf = e => [].concat(e.searched || []);
+
+    const state = { view: 'overview', group: groups[0], rows: new Set(), cols: new Set(), kinds: new Set(), gaps: false, inferred: false, q: '', full: false, evidence: true, sel: { row: '', col: '' } };
 
     const el = (tag, props, kids) => {
       const n = document.createElement(tag);
@@ -1505,165 +1579,269 @@ First paragraph of the article body.
       });
       return frag;
     };
-    const isGap = e => /^—/.test(e.text);
-    const searchedOf = e => [].concat(e.searched || []);
-    const haystack = (colId, e) => [colTitle[colId], kindLabel[e.kind], e.text].concat(e.evidence || [], searchedOf(e)).join(' ').toLowerCase();
-    const visible = (colId, e) => {
+    const shortOf = c => c.short || c.title;
+    const haystack = (colId, e) => [col[colId].title, kind[e.kind].label, e.text].concat(e.evidence || [], searchedOf(e)).join(' ').toLowerCase();
+    const entryOk = (colId, e) => {
       if (state.kinds.size && !state.kinds.has(e.kind)) return false;
-      if (state.gaps && !isGap(e)) return false;
+      if (state.gaps && stateOf(e) !== 'gap') return false;
       if (state.inferred && !e.inferred) return false;
       if (state.q && !haystack(colId, e).includes(state.q)) return false;
       return true;
     };
     const rowsShown = () => data.rows.filter(r => !state.rows.size || state.rows.has(r.id));
+    const colsShown = () => data.columns.filter(c => !state.cols.size || state.cols.has(c.id));
+    const cellEntries = (c, r) => ((data.cells[c.id] || {})[r.id] || []).filter(e => entryOk(c.id, e));
+    const total = () => { let n = 0; Object.values(data.cells).forEach(rs => Object.values(rs).forEach(l => { n += l.length; })); return n; };
 
     const copy = (text, btn) => {
       const done = () => { const old = btn.textContent; btn.textContent = tx('copied', 'Copied'); setTimeout(() => { btn.textContent = old; }, 1200); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
     };
-    const evidenceNode = e => {
+    const evidenceList = e => {
       const items = (e.evidence || []).map(p => el('li', {}, [
         el('code', { text: p }),
         el('button', { type: 'button', class: 'matrix__copy', 'aria-label': tx('copy', 'Copy') + ' ' + p, text: tx('copy', 'Copy') }),
       ]));
       if (searchedOf(e).length) items.push(el('li', {}, [el('span', { class: 'matrix__searched', text: tx('searched', 'Searched') + ': ' }), el('code', { text: searchedOf(e).join(', ') })]));
-      if (!items.length) return null;
-      const d = el('details', { class: 'matrix__ev' }, [el('summary', { text: tx('evidence', 'Evidence') + ' (' + items.length + ')' }), el('ul', {}, items)]);
-      if (state.evidence) d.open = true;
-      return d;
+      return items.length ? el('ul', { class: 'matrix__evlist' }, items) : null;
     };
-    const entryNode = (e, withKind) => {
-      const n = el('div', { class: 'matrix__entry' + (isGap(e) ? ' matrix__entry--gap' : '') });
-      if (withKind) n.append(el('strong', { class: 'matrix__kind', text: kindLabel[e.kind] + ': ' }));
-      n.append(rich(e.text));
-      const ev = evidenceNode(e);
-      if (ev) n.append(ev);
-      return n;
-    };
+    const badge = (cls, text) => el('span', { class: 'matrix__badge ' + cls, text });
+    const stateBadge = e => badge('matrix__badge--' + stateOf(e), STATES[stateOf(e)]);
 
-    const bar = el('div', { class: 'matrix__bar' });
-    const body = el('div', { class: 'matrix__body' });
+    /* ----- controls ----- */
+    const top = el('div', { class: 'matrix__top' });
+    const filters = el('div', { class: 'matrix__filters' });
+    const pills = el('div', { class: 'matrix__pills' });
+    const stage = el('div', { class: 'matrix__stage' });
+    const detail = el('div', { class: 'matrix__detail' });
     const count = el('span', { class: 'matrix__count', 'aria-live': 'polite' });
-    const chipSets = [];
-    const makeChips = (label, items, set, key) => {
-      const wrap = el('div', { class: 'matrix__field matrix__field--' + key }, [el('span', { class: 'matrix__label', text: label })]);
-      items.forEach(it => {
-        const b = el('button', { type: 'button', class: 'matrix__chip', 'aria-pressed': 'false', text: it.label });
-        b.addEventListener('click', () => {
-          if (set.has(it.id)) set.delete(it.id); else set.add(it.id);
-          b.setAttribute('aria-pressed', String(set.has(it.id)));
-          render();
-        });
-        chipSets.push([b, set, it.id]);
-        wrap.append(b);
-      });
-      return wrap;
-    };
-    const makeToggle = (label, key) => {
-      const input = el('input', { type: 'checkbox' });
-      input.addEventListener('change', () => { state[key] = input.checked; render(); });
-      input.dataset.key = key;
-      return el('label', { class: 'matrix__toggle' }, [input, document.createTextNode(' ' + label)]);
-    };
 
-    const viewTabs = el('div', { class: 'matrix__tabs', role: 'group', 'aria-label': tx('view', 'View') });
-    [['table', tx('viewTable', 'Table')], ['list', tx('viewList', 'List')]].forEach(([id, label]) => {
-      const b = el('button', { type: 'button', class: 'matrix__tab', 'data-view': id, text: label });
+    const seg = el('div', { class: 'matrix__seg', role: 'group', 'aria-label': tx('view', 'View') });
+    [['overview', tx('viewOverview', 'Overview')], ['table', tx('viewTable', 'Table')]].forEach(([id, label]) => {
+      const b = el('button', { type: 'button', class: 'matrix__segbtn', 'data-view': id, text: label });
       b.addEventListener('click', () => { state.view = id; render(); });
-      viewTabs.append(b);
+      seg.append(b);
     });
-    const groupTabs = el('div', { class: 'matrix__tabs matrix__groups', role: 'group', 'aria-label': tx('groups', 'Group') });
-    groups.forEach(g => {
-      const b = el('button', { type: 'button', class: 'matrix__tab', 'data-group': g, text: g });
-      b.addEventListener('click', () => { state.group = g; render(); });
-      groupTabs.append(b);
-    });
-    const colSelect = el('select', { class: 'matrix__select', 'aria-label': tx('columns', 'Repo') }, [el('option', { value: '', text: tx('allColumns', 'All') })]);
-    data.columns.forEach(c => colSelect.append(el('option', { value: c.id, text: c.title })));
-    colSelect.addEventListener('change', () => { state.column = colSelect.value; render(); });
     const search = el('input', { type: 'search', class: 'matrix__search', placeholder: tx('search', 'Search'), 'aria-label': tx('search', 'Search') });
     search.addEventListener('input', () => { state.q = search.value.trim().toLowerCase(); render(); });
-    const reset = el('button', { type: 'button', class: 'matrix__reset', text: tx('reset', 'Reset') });
-    reset.addEventListener('click', () => {
-      state.rows.clear(); state.kinds.clear(); state.column = ''; state.gaps = false; state.inferred = false; state.evidence = false; state.q = '';
-      search.value = ''; colSelect.value = '';
-      bar.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = false; });
-      render();
+    const clearAll = el('button', { type: 'button', class: 'matrix__clear', text: tx('clearAll', 'Clear all') });
+    const clearFilters = () => {
+      state.rows.clear(); state.cols.clear(); state.kinds.clear(); state.gaps = false; state.inferred = false; state.q = '';
+      state.sel = { row: '', col: '' }; search.value = '';
+    };
+    clearAll.addEventListener('click', () => { clearFilters(); render(); });
+    top.append(seg, search, clearAll);
+
+    // A dropdown with a checkbox list. `set` holds the ticked ids.
+    const menus = [];
+    const makeMenu = (label, sections, set) => {
+      const sum = el('summary', { class: 'matrix__menusum' });
+      const panel = el('div', { class: 'matrix__menupanel' });
+      const boxes = [];
+      sections.forEach(sec => {
+        if (sec.title) panel.append(el('div', { class: 'matrix__menuhead', text: sec.title }));
+        sec.items.forEach(it => {
+          const input = el('input', { type: 'checkbox' });
+          input.addEventListener('change', () => { if (input.checked) set.add(it.id); else set.delete(it.id); render(); });
+          boxes.push([input, it.id]);
+          panel.append(el('label', { class: 'matrix__menuitem' }, [input, document.createTextNode(' ' + it.label)]));
+        });
+      });
+      const d = el('details', { class: 'matrix__menu' }, [sum, panel]);
+      menus.push({ d, sum, label, set, boxes });
+      return d;
+    };
+    const rowMenu = makeMenu(tx('rows', 'Status'), [{ items: data.rows }], state.rows);
+    const colMenu = makeMenu(tx('columns', 'Repo'), groups.map(g => ({ title: g, items: data.columns.filter(c => (c.group || '') === g).map(c => ({ id: c.id, label: c.title })) })), state.cols);
+    document.addEventListener('click', ev => { menus.forEach(m => { if (m.d.open && !m.d.contains(ev.target)) m.d.open = false; }); });
+
+    const chips = [];
+    const kindWrap = el('div', { class: 'matrix__kinds', role: 'group', 'aria-label': tx('kinds', 'Client type') });
+    data.kinds.forEach(k => {
+      const b = el('button', { type: 'button', class: 'matrix__chip', 'aria-pressed': 'false', title: k.label }, [el('span', { class: 'matrix__chipkey', text: kind[k.id].short }), document.createTextNode(' ' + k.label)]);
+      b.addEventListener('click', () => { if (state.kinds.has(k.id)) state.kinds.delete(k.id); else state.kinds.add(k.id); render(); });
+      chips.push([b, () => state.kinds.has(k.id)]);
+      kindWrap.append(b);
     });
+    const toggle = (label, key) => {
+      const b = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': 'false', text: label });
+      b.addEventListener('click', () => { state[key] = !state[key]; render(); });
+      chips.push([b, () => state[key]]);
+      return b;
+    };
+    filters.append(rowMenu, colMenu, kindWrap, toggle(tx('gaps', 'No explicit branch'), 'gaps'), toggle(tx('inferred', 'Inferred'), 'inferred'));
+    root.append(top, filters, pills, stage, detail);
 
-    bar.append(
-      el('div', { class: 'matrix__row' }, [viewTabs, groupTabs, el('div', { class: 'matrix__field matrix__listonly' }, [el('span', { class: 'matrix__label', text: tx('columns', 'Repo') }), colSelect])]),
-      makeChips(tx('rows', 'Status'), data.rows, state.rows, 'rows'),
-      makeChips(tx('kinds', 'Client type'), data.kinds, state.kinds, 'kinds'),
-      el('div', { class: 'matrix__row' }, [
-        makeToggle(tx('gaps', 'Only without an explicit branch'), 'gaps'),
-        makeToggle(tx('inferred', 'Only inferred'), 'inferred'),
-        makeToggle(tx('showEvidence', 'Show evidence'), 'evidence'),
-        search, reset, count,
-      ]),
-    );
-    root.append(bar, body);
+    /* ----- overview: heat map ----- */
+    const tile = (e) => el('span', { class: 'matrix__tile matrix__tile--' + stateOf(e) + (e.inferred ? ' matrix__tile--inferred' : ''), text: kind[e.kind].short, title: kind[e.kind].label + ': ' + STATES[stateOf(e)] + (e.inferred ? ' (' + tx('inferredShort', 'inferred') + ')' : '') });
+    function renderHeat() {
+      const cols = colsShown();
+      const rows = rowsShown();
+      const table = el('table', { class: 'matrix__heat' });
+      const g1 = el('tr', {}, [el('th', { class: 'matrix__corner', rowspan: '2' })]);
+      groups.forEach(g => {
+        const n = cols.filter(c => (c.group || '') === g).length;
+        if (n) g1.append(el('th', { class: 'matrix__ghead', colspan: String(n), text: g }));
+      });
+      const g2 = el('tr');
+      cols.forEach(c => {
+        const b = el('button', { type: 'button', class: 'matrix__hbtn' + (state.sel.col === c.id ? ' is-sel' : ''), title: c.title, text: shortOf(c) });
+        b.addEventListener('click', () => { state.sel = state.sel.col === c.id && !state.sel.row ? { row: '', col: '' } : { row: '', col: c.id }; render(); });
+        g2.append(el('th', { scope: 'col' }, [b]));
+      });
+      table.append(el('thead', {}, [g1, g2]));
+      const tbody = el('tbody');
+      rows.forEach(r => {
+        const rb = el('button', { type: 'button', class: 'matrix__hbtn matrix__hbtn--row' + (state.sel.row === r.id ? ' is-sel' : ''), text: r.label });
+        rb.addEventListener('click', () => { state.sel = state.sel.row === r.id && !state.sel.col ? { row: '', col: '' } : { row: r.id, col: '' }; render(); });
+        const tr = el('tr', {}, [el('th', { scope: 'row' }, [rb])]);
+        cols.forEach(c => {
+          const list = cellEntries(c, r);
+          const selected = state.sel.row === r.id && state.sel.col === c.id;
+          const b = el('button', { type: 'button', class: 'matrix__cell' + (selected ? ' is-sel' : '') + (list.length ? '' : ' is-empty'), 'aria-label': r.label + ', ' + c.title + ': ' + list.length });
+          list.forEach(e => b.append(tile(e)));
+          if (!list.length) b.append(el('span', { class: 'matrix__none', text: '·' }));
+          b.addEventListener('click', () => { state.sel = selected ? { row: '', col: '' } : { row: r.id, col: c.id }; render(); });
+          tr.append(el('td', {}, [b]));
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      const legend = el('div', { class: 'matrix__legend' }, [
+        el('span', { class: 'matrix__legendlabel', text: tx('legendTile', 'Each tile is one client type:') }),
+        ...data.kinds.map(k => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--neutral', text: kind[k.id].short }), document.createTextNode(' ' + k.label)])),
+        el('span', { class: 'matrix__legendsep' }),
+        ...['handled', 'partial', 'gap'].map(s => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--' + s, text: '' }), document.createTextNode(' ' + STATES[s])])),
+        el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--handled matrix__tile--inferred', text: '' }), document.createTextNode(' ' + tx('inferredLegend', 'Dashed: inferred'))]),
+      ]);
+      stage.replaceChildren(legend, el('div', { class: 'table-wrap matrix__heatwrap' }, [table]));
+    }
 
-    body.addEventListener('click', ev => {
-      const b = ev.target.closest('.matrix__copy');
-      if (b) copy(b.parentNode.querySelector('code').textContent, b);
-    });
-
+    /* ----- table view ----- */
+    function entryBlock(e) {
+      const n = el('div', { class: 'matrix__entry matrix__entry--' + stateOf(e) + (state.full ? ' is-open' : ''), title: tx('expand', 'Click to expand or collapse') });
+      n.append(el('div', { class: 'matrix__clamp' }, [el('span', {}, [el('strong', { class: 'matrix__kind', text: kind[e.kind].label + ': ' }), rich(e.text)])]));
+      n.addEventListener('click', ev => { if (!ev.target.closest('a, button, code')) n.classList.toggle('is-open'); });
+      return n;
+    }
     function renderTable() {
-      const cols = data.columns.filter(c => (c.group || '') === state.group);
-      const table = el('table');
+      const cols = colsShown().filter(c => (c.group || '') === state.group);
+      const tabs = el('div', { class: 'matrix__seg matrix__groups', role: 'group', 'aria-label': tx('groups', 'Group') });
+      groups.forEach(g => {
+        const b = el('button', { type: 'button', class: 'matrix__segbtn', 'aria-pressed': String(g === state.group), text: g });
+        b.addEventListener('click', () => { state.group = g; render(); });
+        tabs.append(b);
+      });
+      const full = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': String(state.full), text: tx('fullText', 'Full text') });
+      full.addEventListener('click', () => { state.full = !state.full; render(); });
+      const table = el('table', { class: 'matrix__tbl' });
       const head = el('tr', {}, [el('th', { text: tx('rows', 'Status') })]);
       cols.forEach(c => head.append(el('th', { text: c.title })));
       table.append(el('thead', {}, [head]));
       const tbody = el('tbody');
-      let shown = 0;
       rowsShown().forEach(r => {
-        const cells = cols.map(c => ((data.cells[c.id] || {})[r.id] || []).filter(e => visible(c.id, e)));
-        if (!cells.some(list => list.length)) return;
-        const tr = el('tr', {}, [el('td', { text: r.label })]);
+        const cells = cols.map(c => cellEntries(c, r));
+        if (!cells.some(l => l.length)) return;
+        const tr = el('tr', {}, [el('td', { class: 'matrix__rowlabel', text: r.label })]);
         cells.forEach(list => {
           const td = el('td');
-          list.forEach(e => { td.append(entryNode(e, true)); shown++; });
+          list.forEach(e => td.append(entryBlock(e)));
           if (!list.length) td.append(el('span', { class: 'matrix__none', text: '·' }));
           tr.append(td);
         });
         tbody.append(tr);
       });
       table.append(tbody);
-      body.replaceChildren(el('div', { class: 'table-wrap' }, [table]));
-      return shown;
+      stage.replaceChildren(el('div', { class: 'matrix__tablebar' }, [tabs, full]), el('div', { class: 'table-wrap' }, [table]));
     }
-    function renderList() {
-      const table = el('table', { class: 'matrix__list' });
-      table.append(el('thead', {}, [el('tr', {}, [tx('columns', 'Repo'), tx('rows', 'Status'), tx('kinds', 'Client type'), tx('handling', 'Handling')].map(t => el('th', { text: t })))]));
-      const tbody = el('tbody');
-      let shown = 0;
-      data.columns.filter(c => !state.column || c.id === state.column).forEach(c => {
-        rowsShown().forEach(r => {
-          ((data.cells[c.id] || {})[r.id] || []).filter(e => visible(c.id, e)).forEach(e => {
-            tbody.append(el('tr', {}, [el('td', { text: c.title }), el('td', { text: r.label }), el('td', { text: kindLabel[e.kind] }), el('td', {}, [entryNode(e, false)])]));
-            shown++;
-          });
-        });
+
+    /* ----- detail cards (overview) ----- */
+    function renderDetail() {
+      const active = state.sel.row || state.sel.col || state.q || state.gaps || state.inferred || state.kinds.size;
+      if (state.view !== 'overview') { detail.replaceChildren(); return; }
+      if (!active) {
+        detail.replaceChildren(el('p', { class: 'matrix__hint', text: tx('hint', 'Click a cell, a status or a repo to read the entries behind it. Search and the filters also list matching entries here.') }));
+        return;
+      }
+      const items = [];
+      colsShown().filter(c => !state.sel.col || c.id === state.sel.col).forEach(c => {
+        rowsShown().filter(r => !state.sel.row || r.id === state.sel.row).forEach(r => cellEntries(c, r).forEach(e => items.push([c, r, e])));
       });
-      table.append(tbody);
-      body.replaceChildren(el('div', { class: 'table-wrap' }, [table]));
-      return shown;
+      const bits = [];
+      if (state.sel.row) bits.push(rowById[state.sel.row].label);
+      if (state.sel.col) bits.push(col[state.sel.col].title);
+      const head = el('div', { class: 'matrix__detailhead' }, [
+        el('strong', { text: bits.length ? bits.join(' · ') : tx('matching', 'Matching entries') }),
+        el('span', { class: 'matrix__detailcount', text: ' ' + items.length }),
+      ]);
+      const ev = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': String(state.evidence), text: tx('showEvidence', 'Show evidence') });
+      ev.addEventListener('click', () => { state.evidence = !state.evidence; render(); });
+      const bar = el('div', { class: 'matrix__detailbar' }, [head, ev]);
+      if (state.sel.row || state.sel.col) {
+        const x = el('button', { type: 'button', class: 'matrix__clear', text: tx('clearSel', 'Clear selection') });
+        x.addEventListener('click', () => { state.sel = { row: '', col: '' }; render(); });
+        bar.append(x);
+      }
+      const list = el('div', { class: 'matrix__cards' });
+      items.forEach(([c, r, e]) => {
+        const card = el('article', { class: 'matrix__card matrix__card--' + stateOf(e) }, [
+          el('header', { class: 'matrix__cardhead' }, [
+            el('span', { class: 'matrix__cardwhere' }, [el('strong', { text: c.title }), document.createTextNode(' · ' + r.label)]),
+            badge('matrix__badge--kind', kind[e.kind].label), stateBadge(e), e.inferred ? badge('matrix__badge--inferred', tx('inferredShort', 'inferred')) : document.createTextNode(''),
+          ]),
+          el('p', { class: 'matrix__cardtext' }, [rich(e.text)]),
+        ]);
+        const evl = state.evidence ? evidenceList(e) : null;
+        if (evl) card.append(evl);
+        list.append(card);
+      });
+      if (!items.length) list.append(el('p', { class: 'matrix__empty', text: tx('empty', 'No entries match.') }));
+      detail.replaceChildren(bar, list);
     }
-    function total() {
+
+    /* ----- active-filter pills ----- */
+    function renderPills() {
+      const out = [];
+      const pill = (label, remove) => {
+        const b = el('button', { type: 'button', class: 'matrix__pill', 'aria-label': tx('remove', 'Remove') + ' ' + label }, [document.createTextNode(label + ' '), el('span', { 'aria-hidden': 'true', text: '×' })]);
+        b.addEventListener('click', () => { remove(); render(); });
+        out.push(b);
+      };
+      state.rows.forEach(id => pill(tx('rows', 'Status') + ': ' + rowById[id].label, () => state.rows.delete(id)));
+      state.cols.forEach(id => pill(tx('columns', 'Repo') + ': ' + shortOf(col[id]), () => state.cols.delete(id)));
+      state.kinds.forEach(id => pill(tx('kinds', 'Client type') + ': ' + kind[id].label, () => state.kinds.delete(id)));
+      if (state.gaps) pill(tx('gaps', 'No explicit branch'), () => { state.gaps = false; });
+      if (state.inferred) pill(tx('inferred', 'Inferred'), () => { state.inferred = false; });
+      if (state.q) pill(tx('search', 'Search') + ': ' + state.q, () => { state.q = ''; search.value = ''; });
+      pills.replaceChildren(...out);
+      pills.hidden = !out.length;
+      clearAll.hidden = !(out.length || state.sel.row || state.sel.col);
+    }
+
+    function visibleCount() {
       let n = 0;
-      Object.values(data.cells).forEach(rows => Object.values(rows).forEach(list => { n += list.length; }));
+      colsShown().forEach(c => rowsShown().forEach(r => { n += cellEntries(c, r).length; }));
       return n;
     }
     function render() {
       root.dataset.view = state.view;
-      chipSets.forEach(([b, set, id]) => b.setAttribute('aria-pressed', String(set.has(id))));
-      viewTabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
-      groupTabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.group === state.group)));
-      const shown = state.view === 'table' ? renderTable() : renderList();
-      count.textContent = tx('shown', '{n} of {m} entries').replace('{n}', shown).replace('{m}', total());
-      if (!shown) body.append(el('p', { class: 'matrix__empty', text: tx('empty', 'No entries match.') }));
+      seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
+      chips.forEach(([b, on]) => b.setAttribute('aria-pressed', String(on())));
+      menus.forEach(m => {
+        m.boxes.forEach(([input, id]) => { input.checked = m.set.has(id); });
+        m.sum.textContent = m.label + ': ' + (m.set.size ? m.set.size + ' ' + tx('selected', 'selected') : tx('all', 'all'));
+        m.d.classList.toggle('is-active', m.set.size > 0);
+      });
+      renderPills();
+      if (state.view === 'overview') renderHeat(); else renderTable();
+      renderDetail();
+      count.textContent = tx('shown', 'Showing {n} of {m} entries').replace('{n}', visibleCount()).replace('{m}', total());
+      if (!count.parentNode) filters.append(count);
     }
+    root.addEventListener('click', ev => {
+      const b = ev.target.closest('.matrix__copy');
+      if (b) copy(b.parentNode.querySelector('code').textContent, b);
+    });
     render();
   }
   document.querySelectorAll('.matrix').forEach(initMatrix);

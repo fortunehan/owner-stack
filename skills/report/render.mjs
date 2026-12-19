@@ -361,6 +361,7 @@ function renderMatrix(ref) {
       for (const e of list) {
         need(kindIds.has(e.kind), `unknown kind "${e.kind}" in cells.${col}.${row}`);
         need(typeof e.text === 'string', `an entry in cells.${col}.${row} has no "text"`);
+        need(e.state === undefined || ['handled', 'partial', 'gap'].includes(e.state), `entry state in cells.${col}.${row} must be handled, partial or gap`);
       }
     }
   }
