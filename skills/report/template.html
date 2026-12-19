@@ -759,7 +759,10 @@ blockquote cite {
 .matrix__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.75rem; color: var(--text-muted); }
 .matrix__legendlabel { margin-right: 0.2rem; }
 .matrix__legenditem { display: inline-flex; align-items: center; gap: 0.3rem; }
-.matrix__legendsep { flex-basis: 100%; height: 0; }
+.matrix__meanings { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0.35rem 1.5rem; margin: var(--s-2) 0 0; padding: 0; list-style: none; font-size: 0.75rem; line-height: 1.45; color: var(--text-muted); }
+.matrix__meanings li { display: flex; gap: 0.5rem; align-items: flex-start; }
+.matrix__meanings .matrix__tile { flex: none; margin-top: 0.1rem; }
+.matrix__meanings strong { color: var(--text); font-weight: 600; }
 .matrix__heat { table-layout: fixed; border-collapse: separate; border-spacing: 3px; width: 100%; }
 .matrix__heat th, .matrix__heat td { padding: 0; border: 0; vertical-align: middle; }
 .matrix__corner { width: 9.5rem; }
@@ -1710,11 +1713,14 @@ First paragraph of the article body.
       const legend = el('div', { class: 'matrix__legend' }, [
         el('span', { class: 'matrix__legendlabel', text: tx('legendTile', 'Each tile is one client type:') }),
         ...data.kinds.map(k => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--neutral', text: kind[k.id].short }), document.createTextNode(' ' + k.label)])),
-        el('span', { class: 'matrix__legendsep' }),
-        ...['handled', 'partial', 'gap'].map(s => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--' + s, text: '' }), document.createTextNode(' ' + STATES[s])])),
-        el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--handled matrix__tile--inferred', text: '' }), document.createTextNode(' ' + tx('inferredLegend', 'Dashed: inferred'))]),
       ]);
-      stage.replaceChildren(legend, el('div', { class: 'table-wrap matrix__heatwrap' }, [table]));
+      const stateKeys = [['handled', 'stateHandledHint', ''], ['partial', 'statePartialHint', ''], ['gap', 'stateGapHint', ''], ['handled', 'inferredHint', ' matrix__tile--inferred']];
+      const stateNames = { handled: STATES.handled, partial: STATES.partial, gap: STATES.gap };
+      const meanings = el('ul', { class: 'matrix__meanings' }, stateKeys.map(([s, hint, extra], i) => el('li', {}, [
+        el('span', { class: 'matrix__tile matrix__tile--' + s + extra }),
+        el('span', {}, [el('strong', { text: i === 3 ? tx('inferredLegend', 'Dashed outline: inferred') : stateNames[s] }), document.createTextNode(tx(hint, '') ? ' — ' : ''), rich(tx(hint, ''))]),
+      ])));
+      stage.replaceChildren(legend, meanings, el('div', { class: 'table-wrap matrix__heatwrap' }, [table]));
     }
 
     /* ----- table view ----- */

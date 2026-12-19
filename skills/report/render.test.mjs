@@ -491,6 +491,13 @@ test('a matrix block with a missing file, bad JSON or an unknown kind fails with
   assert.match(kind.stderr, /matrix.*kind/i);
 });
 
+test('the matrix legend can explain each state with a hint from the ui strings', () => {
+  for (const key of ['stateHandledHint', 'statePartialHint', 'stateGapHint', 'inferredHint']) {
+    assert.ok(TEMPLATE.includes(key), key + ' missing');
+  }
+  assert.match(TEMPLATE, /\.matrix__meanings\s*\{/);
+});
+
 test('#### headings read as bold sub-headings, not small uppercase labels', () => {
   const rule = TEMPLATE.match(/\nh4 \{([^}]*)\}/);
   assert.ok(rule, 'h4 rule missing');
