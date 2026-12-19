@@ -491,6 +491,19 @@ test('a matrix block with a missing file, bad JSON or an unknown kind fails with
   assert.match(kind.stderr, /matrix.*kind/i);
 });
 
+test('a matrix entry may carry a library note and a reason, and the explorer shows them', () => {
+  assert.ok(TEMPLATE.includes('matrix__lib'), 'library note styling missing');
+  assert.ok(TEMPLATE.includes("tx('libLabel'") && TEMPLATE.includes("tx('whyLabel'"), 'library and reason labels missing');
+  const obj = JSON.parse(MATRIX_FIXTURE);
+  obj.cells.a.s401[0].lib = { text: 'Lib 1.0 does X.', evidence: ['lib:Lib@1.0/a.js:1'] };
+  const ok = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': JSON.stringify(obj) } });
+  assert.equal(ok.status, 0, ok.stderr);
+  obj.cells.a.s401[0].lib = { evidence: [] };
+  const bad = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': JSON.stringify(obj) } });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /matrix.*lib/i);
+});
+
 test('the matrix legend can explain each state with a hint from the ui strings', () => {
   for (const key of ['stateHandledHint', 'statePartialHint', 'stateGapHint', 'inferredHint']) {
     assert.ok(TEMPLATE.includes(key), key + ' missing');

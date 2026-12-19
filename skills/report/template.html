@@ -801,6 +801,10 @@ blockquote cite {
 .matrix__badge--partial { border-color: oklch(0.6 0.12 85); color: oklch(0.45 0.1 85); }
 .matrix__badge--gap { border-color: var(--mx-gap); color: var(--mx-gap); }
 .matrix__badge--inferred { border-style: dashed; }
+.matrix__lib { margin: 0.5rem 0 0; padding-top: 0.4rem; border-top: 1px dashed var(--rule-strong); font-size: 0.8125rem; line-height: 1.5; color: var(--text-muted); }
+.matrix__lib strong, .matrix__libline strong { color: var(--text); font-weight: 600; }
+.matrix__libline { display: none; margin-top: 0.3rem; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__entry.is-open .matrix__libline { display: block; }
 .matrix__cardtext { margin: 0.4rem 0 0; font-size: 0.875rem; line-height: 1.55; }
 .matrix__evlist { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--text-muted); }
 .matrix__evlist li { margin: 0 0 0.2rem; overflow-wrap: anywhere; }
@@ -1583,7 +1587,7 @@ First paragraph of the article body.
       return frag;
     };
     const shortOf = c => c.short || c.title;
-    const haystack = (colId, e) => [col[colId].title, kind[e.kind].label, e.text].concat(e.evidence || [], searchedOf(e)).join(' ').toLowerCase();
+    const haystack = (colId, e) => [col[colId].title, kind[e.kind].label, e.text, e.lib ? e.lib.text : '', e.why || ''].concat(e.evidence || [], e.lib ? e.lib.evidence || [] : [], searchedOf(e)).join(' ').toLowerCase();
     const entryOk = (colId, e) => {
       if (state.kinds.size && !state.kinds.has(e.kind)) return false;
       if (state.gaps && stateOf(e) !== 'gap') return false;
@@ -1600,12 +1604,12 @@ First paragraph of the article body.
       const done = () => { const old = btn.textContent; btn.textContent = tx('copied', 'Copied'); setTimeout(() => { btn.textContent = old; }, 1200); };
       if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
     };
-    const evidenceList = e => {
-      const items = (e.evidence || []).map(p => el('li', {}, [
+    const evidenceList = (e, only) => {
+      const items = (only || e.evidence || []).map(p => el('li', {}, [
         el('code', { text: p }),
         el('button', { type: 'button', class: 'matrix__copy', 'aria-label': tx('copy', 'Copy') + ' ' + p, text: tx('copy', 'Copy') }),
       ]));
-      if (searchedOf(e).length) items.push(el('li', {}, [el('span', { class: 'matrix__searched', text: tx('searched', 'Searched') + ': ' }), el('code', { text: searchedOf(e).join(', ') })]));
+      if (!only && searchedOf(e).length) items.push(el('li', {}, [el('span', { class: 'matrix__searched', text: tx('searched', 'Searched') + ': ' }), el('code', { text: searchedOf(e).join(', ') })]));
       return items.length ? el('ul', { class: 'matrix__evlist' }, items) : null;
     };
     const badge = (cls, text) => el('span', { class: 'matrix__badge ' + cls, text });
@@ -1727,6 +1731,8 @@ First paragraph of the article body.
     function entryBlock(e) {
       const n = el('div', { class: 'matrix__entry matrix__entry--' + stateOf(e) + (state.full ? ' is-open' : ''), title: tx('expand', 'Click to expand or collapse') });
       n.append(el('div', { class: 'matrix__clamp' }, [el('span', {}, [el('strong', { class: 'matrix__kind', text: kind[e.kind].label + ': ' }), rich(e.text)])]));
+      if (e.lib) n.append(el('div', { class: 'matrix__libline' }, [el('strong', { text: tx('libLabel', 'Library default') + ': ' }), rich(e.lib.text)]));
+      if (e.inferred && e.why) n.append(el('div', { class: 'matrix__libline' }, [el('strong', { text: tx('whyLabel', 'Why inferred') + ': ' }), rich(e.why)]));
       n.addEventListener('click', ev => { if (!ev.target.closest('a, button, code')) n.classList.toggle('is-open'); });
       return n;
     }
@@ -1799,6 +1805,12 @@ First paragraph of the article body.
         ]);
         const evl = state.evidence ? evidenceList(e) : null;
         if (evl) card.append(evl);
+        if (e.lib) {
+          card.append(el('p', { class: 'matrix__lib' }, [el('strong', { text: tx('libLabel', 'Library default') + ': ' }), rich(e.lib.text)]));
+          const levl = state.evidence ? evidenceList(e, e.lib.evidence || []) : null;
+          if (levl) card.append(levl);
+        }
+        if (e.inferred && e.why) card.append(el('p', { class: 'matrix__lib matrix__lib--why' }, [el('strong', { text: tx('whyLabel', 'Why inferred') + ': ' }), rich(e.why)]));
         list.append(card);
       });
       if (!items.length) list.append(el('p', { class: 'matrix__empty', text: tx('empty', 'No entries match.') }));
