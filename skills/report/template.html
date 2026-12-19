@@ -722,6 +722,37 @@ blockquote cite {
   overflow-wrap: anywhere;
 }
 
+/* Matrix explorer — filterable table and list built from embedded JSON */
+.matrix { margin: var(--s-6) 0 var(--s-8); font-family: var(--font-ui); }
+.matrix__bar { display: flex; flex-direction: column; gap: var(--s-3); padding: var(--s-3) 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.matrix__row, .matrix__field { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.matrix__label { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.10em; text-transform: uppercase; color: var(--text-muted); margin-right: var(--s-2); }
+.matrix__chip, .matrix__tab, .matrix__reset {
+  font: inherit; font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); background: transparent;
+  border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0.25rem 0.7rem; cursor: pointer;
+}
+.matrix__chip:hover, .matrix__tab:hover, .matrix__reset:hover { color: var(--text); border-color: var(--text-muted); }
+.matrix__chip[aria-pressed="true"], .matrix__tab[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.matrix__tabs { display: inline-flex; flex-wrap: wrap; gap: var(--s-2); margin-right: var(--s-4); }
+.matrix[data-view="table"] .matrix__listonly, .matrix[data-view="list"] .matrix__groups { display: none; }
+.matrix__select, .matrix__search { font: inherit; font-size: 0.8125rem; color: var(--text); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 4px; padding: 0.25rem 0.5rem; }
+.matrix__search { min-width: 12rem; }
+.matrix__toggle { font-size: 0.75rem; color: var(--text-muted); display: inline-flex; align-items: center; gap: 0.25rem; cursor: pointer; }
+.matrix__count { margin-left: auto; font-size: 0.75rem; color: var(--text-subtle, var(--text-muted)); }
+.matrix .table-wrap { margin: var(--s-4) 0 0; }
+.matrix__entry { margin: 0 0 var(--s-3); }
+.matrix__entry:last-child { margin-bottom: 0; }
+.matrix__entry--gap { color: var(--text-muted); }
+.matrix__kind { font-weight: 600; color: var(--text); }
+.matrix__none { color: var(--rule-strong); }
+.matrix__empty { margin: var(--s-4) 0; color: var(--text-muted); font-size: 0.875rem; }
+.matrix__ev { margin-top: 0.2rem; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__ev summary { cursor: pointer; }
+.matrix__ev ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.matrix__ev li { margin: 0 0 0.2rem; }
+.matrix__copy { font: inherit; font-size: 0.6875rem; margin-left: 0.4rem; padding: 0 0.4rem; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; cursor: pointer; }
+.matrix__copy:hover { color: var(--accent); border-color: var(--accent); }
+
 /* Callouts — boxed variants (INFO / WARNING / TIP / DANGER)
    Subtle low-chroma tinted bg + thin colored border + icon. Not alert boxes. */
 .callout-box {
@@ -1069,6 +1100,7 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
   }
   .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
   .codeblock__copy, .lightbox, .lang-switch { display: none !important; }
+  .matrix { display: none; }
   .layout { display: block !important; padding: 0 !important; }
   .article { max-width: 100% !important; }
   body { font-size: 11pt; line-height: 1.5; }
@@ -1439,6 +1471,210 @@ First paragraph of the article body.
   /* ---------- Keyboard shortcuts ---------- */
   // / = focus first ToC link
   // g 1..9 = jump to nth top-level section
+  /* ---------- Matrix explorers ---------- */
+  // A ```matrix block embeds JSON: rows, columns (grouped), kinds and cells.
+  // The explorer builds a filterable table view and a flat list view from it.
+  function initMatrix(root) {
+    const dataEl = root.querySelector('script.matrix__data');
+    let data;
+    try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
+    const ui = data.ui || {};
+    const tx = (k, d) => (ui[k] === undefined ? d : ui[k]);
+    const groups = [];
+    data.columns.forEach(c => { const g = c.group || ''; if (!groups.includes(g)) groups.push(g); });
+    const kindLabel = {};
+    data.kinds.forEach(k => { kindLabel[k.id] = k.label; });
+    const colTitle = {};
+    data.columns.forEach(c => { colTitle[c.id] = c.title; });
+    const state = { view: 'table', group: groups[0], rows: new Set(), kinds: new Set(), column: '', gaps: false, inferred: false, evidence: false, q: '' };
+
+    const el = (tag, props, kids) => {
+      const n = document.createElement(tag);
+      Object.entries(props || {}).forEach(([k, v]) => {
+        if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
+      });
+      (kids || []).forEach(c => n.append(c));
+      return n;
+    };
+    // `code` spans in the data become <code>; everything else stays text.
+    const rich = text => {
+      const frag = document.createDocumentFragment();
+      String(text).split('`').forEach((part, i) => {
+        if (!part) return;
+        frag.append(i % 2 ? el('code', { text: part }) : document.createTextNode(part));
+      });
+      return frag;
+    };
+    const isGap = e => /^—/.test(e.text);
+    const searchedOf = e => [].concat(e.searched || []);
+    const haystack = (colId, e) => [colTitle[colId], kindLabel[e.kind], e.text].concat(e.evidence || [], searchedOf(e)).join(' ').toLowerCase();
+    const visible = (colId, e) => {
+      if (state.kinds.size && !state.kinds.has(e.kind)) return false;
+      if (state.gaps && !isGap(e)) return false;
+      if (state.inferred && !e.inferred) return false;
+      if (state.q && !haystack(colId, e).includes(state.q)) return false;
+      return true;
+    };
+    const rowsShown = () => data.rows.filter(r => !state.rows.size || state.rows.has(r.id));
+
+    const copy = (text, btn) => {
+      const done = () => { const old = btn.textContent; btn.textContent = tx('copied', 'Copied'); setTimeout(() => { btn.textContent = old; }, 1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
+    };
+    const evidenceNode = e => {
+      const items = (e.evidence || []).map(p => el('li', {}, [
+        el('code', { text: p }),
+        el('button', { type: 'button', class: 'matrix__copy', 'aria-label': tx('copy', 'Copy') + ' ' + p, text: tx('copy', 'Copy') }),
+      ]));
+      if (searchedOf(e).length) items.push(el('li', {}, [el('span', { class: 'matrix__searched', text: tx('searched', 'Searched') + ': ' }), el('code', { text: searchedOf(e).join(', ') })]));
+      if (!items.length) return null;
+      const d = el('details', { class: 'matrix__ev' }, [el('summary', { text: tx('evidence', 'Evidence') + ' (' + items.length + ')' }), el('ul', {}, items)]);
+      if (state.evidence) d.open = true;
+      return d;
+    };
+    const entryNode = (e, withKind) => {
+      const n = el('div', { class: 'matrix__entry' + (isGap(e) ? ' matrix__entry--gap' : '') });
+      if (withKind) n.append(el('strong', { class: 'matrix__kind', text: kindLabel[e.kind] + ': ' }));
+      n.append(rich(e.text));
+      const ev = evidenceNode(e);
+      if (ev) n.append(ev);
+      return n;
+    };
+
+    const bar = el('div', { class: 'matrix__bar' });
+    const body = el('div', { class: 'matrix__body' });
+    const count = el('span', { class: 'matrix__count', 'aria-live': 'polite' });
+    const chipSets = [];
+    const makeChips = (label, items, set, key) => {
+      const wrap = el('div', { class: 'matrix__field matrix__field--' + key }, [el('span', { class: 'matrix__label', text: label })]);
+      items.forEach(it => {
+        const b = el('button', { type: 'button', class: 'matrix__chip', 'aria-pressed': 'false', text: it.label });
+        b.addEventListener('click', () => {
+          if (set.has(it.id)) set.delete(it.id); else set.add(it.id);
+          b.setAttribute('aria-pressed', String(set.has(it.id)));
+          render();
+        });
+        chipSets.push([b, set, it.id]);
+        wrap.append(b);
+      });
+      return wrap;
+    };
+    const makeToggle = (label, key) => {
+      const input = el('input', { type: 'checkbox' });
+      input.addEventListener('change', () => { state[key] = input.checked; render(); });
+      input.dataset.key = key;
+      return el('label', { class: 'matrix__toggle' }, [input, document.createTextNode(' ' + label)]);
+    };
+
+    const viewTabs = el('div', { class: 'matrix__tabs', role: 'group', 'aria-label': tx('view', 'View') });
+    [['table', tx('viewTable', 'Table')], ['list', tx('viewList', 'List')]].forEach(([id, label]) => {
+      const b = el('button', { type: 'button', class: 'matrix__tab', 'data-view': id, text: label });
+      b.addEventListener('click', () => { state.view = id; render(); });
+      viewTabs.append(b);
+    });
+    const groupTabs = el('div', { class: 'matrix__tabs matrix__groups', role: 'group', 'aria-label': tx('groups', 'Group') });
+    groups.forEach(g => {
+      const b = el('button', { type: 'button', class: 'matrix__tab', 'data-group': g, text: g });
+      b.addEventListener('click', () => { state.group = g; render(); });
+      groupTabs.append(b);
+    });
+    const colSelect = el('select', { class: 'matrix__select', 'aria-label': tx('columns', 'Repo') }, [el('option', { value: '', text: tx('allColumns', 'All') })]);
+    data.columns.forEach(c => colSelect.append(el('option', { value: c.id, text: c.title })));
+    colSelect.addEventListener('change', () => { state.column = colSelect.value; render(); });
+    const search = el('input', { type: 'search', class: 'matrix__search', placeholder: tx('search', 'Search'), 'aria-label': tx('search', 'Search') });
+    search.addEventListener('input', () => { state.q = search.value.trim().toLowerCase(); render(); });
+    const reset = el('button', { type: 'button', class: 'matrix__reset', text: tx('reset', 'Reset') });
+    reset.addEventListener('click', () => {
+      state.rows.clear(); state.kinds.clear(); state.column = ''; state.gaps = false; state.inferred = false; state.evidence = false; state.q = '';
+      search.value = ''; colSelect.value = '';
+      bar.querySelectorAll('input[type=checkbox]').forEach(i => { i.checked = false; });
+      render();
+    });
+
+    bar.append(
+      el('div', { class: 'matrix__row' }, [viewTabs, groupTabs, el('div', { class: 'matrix__field matrix__listonly' }, [el('span', { class: 'matrix__label', text: tx('columns', 'Repo') }), colSelect])]),
+      makeChips(tx('rows', 'Status'), data.rows, state.rows, 'rows'),
+      makeChips(tx('kinds', 'Client type'), data.kinds, state.kinds, 'kinds'),
+      el('div', { class: 'matrix__row' }, [
+        makeToggle(tx('gaps', 'Only without an explicit branch'), 'gaps'),
+        makeToggle(tx('inferred', 'Only inferred'), 'inferred'),
+        makeToggle(tx('showEvidence', 'Show evidence'), 'evidence'),
+        search, reset, count,
+      ]),
+    );
+    root.append(bar, body);
+
+    body.addEventListener('click', ev => {
+      const b = ev.target.closest('.matrix__copy');
+      if (b) copy(b.parentNode.querySelector('code').textContent, b);
+    });
+
+    function renderTable() {
+      const cols = data.columns.filter(c => (c.group || '') === state.group);
+      const table = el('table');
+      const head = el('tr', {}, [el('th', { text: tx('rows', 'Status') })]);
+      cols.forEach(c => head.append(el('th', { text: c.title })));
+      table.append(el('thead', {}, [head]));
+      const tbody = el('tbody');
+      let shown = 0;
+      rowsShown().forEach(r => {
+        const cells = cols.map(c => ((data.cells[c.id] || {})[r.id] || []).filter(e => visible(c.id, e)));
+        if (!cells.some(list => list.length)) return;
+        const tr = el('tr', {}, [el('td', { text: r.label })]);
+        cells.forEach(list => {
+          const td = el('td');
+          list.forEach(e => { td.append(entryNode(e, true)); shown++; });
+          if (!list.length) td.append(el('span', { class: 'matrix__none', text: '·' }));
+          tr.append(td);
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      body.replaceChildren(el('div', { class: 'table-wrap' }, [table]));
+      return shown;
+    }
+    function renderList() {
+      const table = el('table', { class: 'matrix__list' });
+      table.append(el('thead', {}, [el('tr', {}, [tx('columns', 'Repo'), tx('rows', 'Status'), tx('kinds', 'Client type'), tx('handling', 'Handling')].map(t => el('th', { text: t })))]));
+      const tbody = el('tbody');
+      let shown = 0;
+      data.columns.filter(c => !state.column || c.id === state.column).forEach(c => {
+        rowsShown().forEach(r => {
+          ((data.cells[c.id] || {})[r.id] || []).filter(e => visible(c.id, e)).forEach(e => {
+            tbody.append(el('tr', {}, [el('td', { text: c.title }), el('td', { text: r.label }), el('td', { text: kindLabel[e.kind] }), el('td', {}, [entryNode(e, false)])]));
+            shown++;
+          });
+        });
+      });
+      table.append(tbody);
+      body.replaceChildren(el('div', { class: 'table-wrap' }, [table]));
+      return shown;
+    }
+    function total() {
+      let n = 0;
+      Object.values(data.cells).forEach(rows => Object.values(rows).forEach(list => { n += list.length; }));
+      return n;
+    }
+    function render() {
+      root.dataset.view = state.view;
+      chipSets.forEach(([b, set, id]) => b.setAttribute('aria-pressed', String(set.has(id))));
+      viewTabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
+      groupTabs.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.group === state.group)));
+      const shown = state.view === 'table' ? renderTable() : renderList();
+      count.textContent = tx('shown', '{n} of {m} entries').replace('{n}', shown).replace('{m}', total());
+      if (!shown) body.append(el('p', { class: 'matrix__empty', text: tx('empty', 'No entries match.') }));
+    }
+    render();
+  }
+  document.querySelectorAll('.matrix').forEach(initMatrix);
+  // Print shows the static tables: open every collapsed block first.
+  window.addEventListener('beforeprint', () => {
+    document.querySelectorAll('details.details:not([open])').forEach(d => { d.dataset.wasClosed = '1'; d.open = true; });
+  });
+  window.addEventListener('afterprint', () => {
+    document.querySelectorAll('details.details[data-was-closed]').forEach(d => { d.open = false; delete d.dataset.wasClosed; });
+  });
+
   /* ---------- Lightbox ---------- */
   const lightbox = document.getElementById('lightbox');
   const lightboxStage = document.getElementById('lightbox-stage');

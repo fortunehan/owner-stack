@@ -435,6 +435,57 @@ test('<br> is a line break in table cells; other raw HTML stays escaped', () => 
   assert.match(a, /&lt;b&gt;x&lt;\/b&gt;/);
 });
 
+// ---------- matrix explorer ----------
+
+const MATRIX_FIXTURE = JSON.stringify({
+  "rows": [{"id": "s401", "label": "401"}, {"id": "s503", "label": "503"}],
+  "columns": [
+    {"id": "a", "title": "repo-a", "group": "iOS"},
+    {"id": "b", "title": "repo-b", "group": "Android"}
+  ],
+  "kinds": [{"id": "CSL", "label": "CSL"}, {"id": "BSOI", "label": "BSOI"}],
+  "cells": {
+    "a": {
+      "s401": [{"kind": "CSL", "text": "Logs out on `401` </script><b>x</b> $& done", "inferred": false, "evidence": ["Sources/A.swift:12"]}],
+      "s503": [{"kind": "BSOI", "text": "— no branch", "inferred": true, "evidence": [], "searched": ["503"]}]
+    },
+    "b": {
+      "s401": [],
+      "s503": []
+    }
+  },
+  "ui": {"rows": "Status", "search": "Search"}
+});
+
+test('a matrix block embeds its JSON for the explorer and keeps it inert', () => {
+  const r = run('## A\n\n```matrix\ndata/m.json\n```\n', { files: { 'data/m.json': MATRIX_FIXTURE } });
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  const m = a.match(/<div class="matrix" data-matrix><script type="application\/json" class="matrix__data">([\s\S]*?)<\/script>/);
+  assert.ok(m, 'matrix container or data script missing');
+  assert.deepEqual(JSON.parse(m[1]), JSON.parse(MATRIX_FIXTURE));
+  assert.doesNotMatch(m[1], /<\/script|<b>/);
+  assert.match(m[1], /\$&/);
+  assert.equal((a.match(/<script/g) || []).length, 1);
+  assert.match(TEMPLATE, /function initMatrix/);
+  assert.match(TEMPLATE, /\.matrix\s*\{/);
+  assert.match(TEMPLATE, /@media print[\s\S]*\.matrix\s*\{\s*display:\s*none/);
+});
+
+test('a matrix block with a missing file, bad JSON or an unknown kind fails with a message', () => {
+  const missing = run('## A\n\n```matrix\nnope.json\n```\n');
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /matrix.*not found/i);
+  const bad = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': '{oops' } });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /matrix.*JSON/i);
+  const obj = JSON.parse(MATRIX_FIXTURE);
+  obj.cells.a.s401[0].kind = 'NOPE';
+  const kind = run('## A\n\n```matrix\nm.json\n```\n', { files: { 'm.json': JSON.stringify(obj) } });
+  assert.notEqual(kind.status, 0);
+  assert.match(kind.stderr, /matrix.*kind/i);
+});
+
 test('#### headings read as bold sub-headings, not small uppercase labels', () => {
   const rule = TEMPLATE.match(/\nh4 \{([^}]*)\}/);
   assert.ok(rule, 'h4 rule missing');

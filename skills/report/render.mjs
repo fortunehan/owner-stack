@@ -31,6 +31,7 @@
  *       quiet typographic: NOTE, INSIGHT, CAUTION, ASIDE
  *       LEGEND: a quiet, smaller block (paragraphs, lists) for how-to-read notes
  *       SOURCE: a small italic caption line, e.g. the file and lines a code block comes from
+ *   ```matrix <path to a JSON file>```: an interactive, filterable table built from the JSON
  *       boxed with icon:   INFO, WARNING, TIP, DANGER
  *   - footnotes: [^1] in body, [^1]: text definitions
  *   - definition lists (term + ": " line)
@@ -324,6 +325,48 @@ function renderCode(lang, filename, raw) {
     ? `<div class="codeblock__header"><span class="codeblock__path">${escapeHtml(filename || '')}</span>${meta}</div>`
     : '';
   return `<div class="codeblock">${header}<pre><code>${body}</code></pre></div>`;
+}
+
+// A matrix block names a JSON file (relative to the Markdown file). The data is
+// embedded in the page, inert, and the template script builds the explorer.
+function renderMatrix(ref) {
+  const rel = ref.trim();
+  const file = path.resolve(imageBase, rel);
+  if (!rel || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
+    throw new RenderError(`matrix data file not found: ${file} (referenced as "${rel}")`);
+  }
+  let data;
+  try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
+  catch (e) { throw new RenderError(`matrix ${rel}: invalid JSON (${e.message})`); }
+  const need = (cond, msg) => { if (!cond) throw new RenderError(`matrix ${rel}: ${msg}`); };
+  const ids = (list, what) => {
+    need(Array.isArray(list) && list.length, `"${what}" must be a non-empty array`);
+    const seen = new Set();
+    for (const it of list) {
+      need(it && typeof it.id === 'string' && it.id, `every item in "${what}" needs an "id"`);
+      need(!seen.has(it.id), `duplicate id "${it.id}" in "${what}"`);
+      seen.add(it.id);
+    }
+    return seen;
+  };
+  const rowIds = ids(data.rows, 'rows');
+  const colIds = ids(data.columns, 'columns');
+  const kindIds = ids(data.kinds, 'kinds');
+  need(data.cells && typeof data.cells === 'object', '"cells" must be an object');
+  for (const [col, rows] of Object.entries(data.cells)) {
+    need(colIds.has(col), `unknown column "${col}" in cells`);
+    for (const [row, list] of Object.entries(rows)) {
+      need(rowIds.has(row), `unknown row "${row}" in cells`);
+      need(Array.isArray(list), `cells.${col}.${row} must be an array`);
+      for (const e of list) {
+        need(kindIds.has(e.kind), `unknown kind "${e.kind}" in cells.${col}.${row}`);
+        need(typeof e.text === 'string', `an entry in cells.${col}.${row} has no "text"`);
+      }
+    }
+  }
+  const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  const fallback = escapeHtml((data.ui && data.ui.noscript) || 'This table needs JavaScript.');
+  return `<div class="matrix" data-matrix><script type="application/json" class="matrix__data">${json}</script><noscript><p class="matrix__empty">${fallback}</p></noscript></div>`;
 }
 
 function renderCallout(tag, body) {
@@ -648,6 +691,10 @@ function render(tokens, nextId) {
     }
     if (t.type === 'hr') {
       html += '<hr>';
+      continue;
+    }
+    if (t.type === 'code' && t.lang === 'matrix') {
+      html += renderMatrix(t.body);
       continue;
     }
     if (t.type === 'code') {
