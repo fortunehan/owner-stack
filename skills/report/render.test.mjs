@@ -426,6 +426,15 @@ test('[SOURCE] renders a small italic caption paragraph, not a callout', () => {
   assert.match(rule[1], /font-size:\s*0\.8125rem/);
 });
 
+test('<br> is a line break in table cells; other raw HTML stays escaped', () => {
+  const r = run('## A\n\n| Status | Cell |\n|---|---|\n| 401 | **CSL**: one<br>**Plain**: two<br/>three `a<br>b` <b>x</b> |\n');
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.match(a, /<strong>CSL<\/strong>: one<br><strong>Plain<\/strong>: two<br>three /);
+  assert.match(a, /<code>a&lt;br&gt;b<\/code>/);
+  assert.match(a, /&lt;b&gt;x&lt;\/b&gt;/);
+});
+
 test('#### headings read as bold sub-headings, not small uppercase labels', () => {
   const rule = TEMPLATE.match(/\nh4 \{([^}]*)\}/);
   assert.ok(rule, 'h4 rule missing');

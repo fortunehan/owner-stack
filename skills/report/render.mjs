@@ -218,6 +218,9 @@ function inline(text) {
   // 1. inline code
   text = text.replace(/`([^`]+)`/g, (_, c) => stash(`<code>${escapeHtml(c)}</code>`));
 
+  // 1b. a literal <br> is a line break; any other raw HTML stays escaped
+  text = text.replace(/<br\s*\/?>/gi, () => stash('<br>'));
+
   // 2. footnote refs
   text = text.replace(/\[\^([^\]]+)\]/g, (_, n) => {
     FN_USED.add(n);
