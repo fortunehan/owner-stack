@@ -504,6 +504,12 @@ test('a matrix entry may carry a library note and a reason, and the explorer sho
   assert.match(bad.stderr, /matrix.*lib/i);
 });
 
+test('the matrix shows the inferred filter and legend line only when some entry is inferred', () => {
+  assert.match(TEMPLATE, /const anyInferred = /, 'anyInferred flag missing');
+  assert.match(TEMPLATE, /anyInferred \? \[toggle\(tx\('inferred', 'Inferred'\), 'inferred'\)\] : \[\]/, 'inferred filter is not gated');
+  assert.match(TEMPLATE, /anyInferred \? \[\['handled', 'inferredHint', ' matrix__tile--inferred'\]\] : \[\]/, 'inferred legend line is not gated');
+});
+
 test('the matrix legend can explain each state with a hint from the ui strings', () => {
   for (const key of ['stateHandledHint', 'statePartialHint', 'stateGapHint', 'inferredHint']) {
     assert.ok(TEMPLATE.includes(key), key + ' missing');

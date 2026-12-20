@@ -1566,6 +1566,7 @@ First paragraph of the article body.
     const STATES = { handled: tx('stateHandled', 'Handled'), partial: tx('statePartial', 'Range only'), gap: tx('stateGap', 'No explicit branch') };
     const stateOf = e => e.state || (/^—/.test(e.text) ? 'gap' : 'handled');
     const searchedOf = e => [].concat(e.searched || []);
+    const anyInferred = Object.values(data.cells).some(byRow => Object.values(byRow).some(list => list.some(e => e.inferred)));
 
     const state = { view: 'overview', group: groups[0], rows: new Set(), cols: new Set(), kinds: new Set(), gaps: false, inferred: false, q: '', full: false, evidence: true, sel: { row: '', col: '' } };
 
@@ -1676,7 +1677,7 @@ First paragraph of the article body.
       chips.push([b, () => state[key]]);
       return b;
     };
-    filters.append(rowMenu, colMenu, kindWrap, toggle(tx('gaps', 'No explicit branch'), 'gaps'), toggle(tx('inferred', 'Inferred'), 'inferred'));
+    filters.append(rowMenu, colMenu, kindWrap, toggle(tx('gaps', 'No explicit branch'), 'gaps'), ...(anyInferred ? [toggle(tx('inferred', 'Inferred'), 'inferred')] : []));
     root.append(top, filters, pills, stage, detail);
 
     /* ----- overview: heat map ----- */
@@ -1718,7 +1719,7 @@ First paragraph of the article body.
         el('span', { class: 'matrix__legendlabel', text: tx('legendTile', 'Each tile is one client type:') }),
         ...data.kinds.map(k => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--neutral', text: kind[k.id].short }), document.createTextNode(' ' + k.label)])),
       ]);
-      const stateKeys = [['handled', 'stateHandledHint', ''], ['partial', 'statePartialHint', ''], ['gap', 'stateGapHint', ''], ['handled', 'inferredHint', ' matrix__tile--inferred']];
+      const stateKeys = [['handled', 'stateHandledHint', ''], ['partial', 'statePartialHint', ''], ['gap', 'stateGapHint', '']].concat(anyInferred ? [['handled', 'inferredHint', ' matrix__tile--inferred']] : []);
       const stateNames = { handled: STATES.handled, partial: STATES.partial, gap: STATES.gap };
       const meanings = el('ul', { class: 'matrix__meanings' }, stateKeys.map(([s, hint, extra], i) => el('li', {}, [
         el('span', { class: 'matrix__tile matrix__tile--' + s + extra }),
