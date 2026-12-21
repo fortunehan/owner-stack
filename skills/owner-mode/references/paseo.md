@@ -8,6 +8,8 @@
 获准建树时用 `create_workspace` 的 `isolation: worktree`、`mode: branch-off`，`baseBranch` 指向已核实的基线。
 外部工作树优先走 `paseo workspace create --isolation local --path <目录>`，确认插件正在该 Host 运行，否则显式传 `--project <主项目ID>`。
 0.21.1 的本机 MCP `create_workspace` 目录路径绕过插件，必须显式指定主项目或改用 CLI。
+执行者用 `create_agent` 的 `workspaceId` 建在本票工作树的 Workspace 里，作为你的子代理挂着，完成、报错和提问都会通知你；同票的评审和验收会话也开在这个 Workspace，不另建 Workspace。
+返工和 PR 评审意见用 `send_agent_prompt` 发回原执行者；原会话已归档或不可用时，才在同一 Workspace 另起执行者。
 
 所有者自己就在 Paseo 里运行时，派完结束回合等通知，不轮询：完成、报错、提问和要权限都会通知，后台还没做完时通知里会写明，做完再通知一次。
 例外是 Codex 执行者自带的子代理，Paseo 看不见它还在跑。
