@@ -24,11 +24,15 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-OWN_SKILLS = ["owner-mode", "setup-owner-stack"]
-OWN_PATHS = [f"skills/{name}/" for name in OWN_SKILLS] + [".github/", "plugins/paseo-worktree-project/", "plugins/owner-dependencies/"]
-OWN_FILES = {".gitmodules", "plugins/rex-pack", "AGENTS.md"}
+EXPLICIT_SKILLS = {"setup-owner-stack", "report"}
 TRACK = "origin/pstack"
 SOURCES = ROOT / ".github/UPSTREAM.md"
+# 自有路径只写在 UPSTREAM.md 的“自有内容只在”一行：以 / 结尾的是目录，其余是单个路径。
+OWN = re.findall(r"`([^`]+)`", next(
+    (line for line in SOURCES.read_text(encoding="utf-8").split("\n") if line.startswith("- 自有内容只在")), ""))
+OWN_PATHS = [path for path in OWN if path.endswith("/")]
+OWN_FILES = set(OWN) - set(OWN_PATHS)
+OWN_SKILLS = [path.split("/")[1] for path in OWN_PATHS if path.startswith("skills/")]
 SCRIPT_EXT = {".py", ".sh", ".bash", ".zsh", ".mjs", ".cjs", ".js", ".ts", ".rb", ".pl", ".ps1"}
 IGNORED = {"__pycache__", ".DS_Store"}
 
@@ -123,6 +127,8 @@ def check() -> int:
     if subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--verify", "-q", TRACK], capture_output=True).returncode:
         sys.exit(f"找不到 {TRACK}，先运行 git fetch origin")
     problems = []
+    if not OWN:
+        problems.append(f"{SOURCES.relative_to(ROOT)} 里没有读到“自有内容只在”一行")
 
     base = git("merge-base", TRACK, "HEAD").strip()
     changed = {}
@@ -156,11 +162,11 @@ def check() -> int:
         header = front.splitlines()
         fields = {line.partition(": ")[0] for line in header[1:]}
         expected = {"name", "description"}
-        if name == "setup-owner-stack":
+        if name in EXPLICIT_SKILLS:
             expected.add("disable-model-invocation")
         if (not separator or not body.strip() or header[:1] != ["---"] or fields != expected or len(header) != len(expected) + 1
                 or f"name: {name}" not in header or not any(re.match(r"description: \S", line) for line in header)
-                or explicit_only(text) != (name == "setup-owner-stack")):
+                or explicit_only(text) != (name in EXPLICIT_SKILLS)):
             problems.append(f"自有技能的元数据或触发方式不符：{name}")
         for doc in skill_md.parent.rglob("*.md"):
             for target in re.findall(r"\]\(([^#:)]+)(?:#[^)]*)?\)", doc.read_text(encoding="utf-8")):
@@ -182,9 +188,9 @@ def check() -> int:
         line for line in (ROOT / "skills/owner-mode/references/craft.md").read_text(encoding="utf-8").split("\n")
         if line.startswith("| ")
     )))
-    misplaced = sorted(craft - (set(repo_skills()) - set(OWN_SKILLS)) | {n for n in craft if n.startswith("principle-")})
+    misplaced = sorted(craft - (set(repo_skills()) - {"owner-mode", "setup-owner-stack"}) | {n for n in craft if n.startswith("principle-")})
     if misplaced:
-        problems.append("owner-mode/references/craft.md 点了仓库里没有的上游技能，或把原则放进了这张表：" + "、".join(misplaced))
+        problems.append("owner-mode/references/craft.md 点了仓库里没有的技能，或把原则放进了这张表：" + "、".join(misplaced))
 
     rows = sources()
     if not rows:

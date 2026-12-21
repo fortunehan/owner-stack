@@ -1,0 +1,1966 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>document.documentElement.classList.add('js-on');</script>
+<!-- LANG PICK -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>On the Failure Modes of LLM-Generated Frontend Code</title>
+
+<style>
+/* ---------- Tokens ---------- */
+:root {
+  /* Base palette — warm hue 85° */
+  --bg:           oklch(0.972 0.012 85);
+  --bg-elevated:  oklch(0.945 0.014 85);
+  --bg-code:      oklch(0.935 0.014 85);
+  --bg-mark:      oklch(0.93  0.05  35);
+
+  --text:         oklch(0.22  0.018 85);
+  --text-muted:   oklch(0.45  0.014 85);
+  --text-subtle:  oklch(0.58  0.012 85);
+  --text-faint:   oklch(0.72  0.010 85);
+
+  --rule:         oklch(0.86  0.012 85);
+  --rule-strong:  oklch(0.78  0.014 85);
+
+  --accent:       oklch(0.50  0.135 35);
+  --accent-soft:  oklch(0.92  0.04  35);
+  --accent-ring:  oklch(0.55  0.16  35 / 0.40);
+
+  /* Syntax — three colors only */
+  --syn-keyword:  oklch(0.50  0.135 35);
+  --syn-string:   oklch(0.48  0.075 200);
+  --syn-comment:  oklch(0.58  0.010 85);
+
+  /* Type */
+  --font-body:  system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
+  --font-ui:    system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', 'Source Han Sans SC', sans-serif;
+  --font-mono:  ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans CJK SC', monospace;
+
+  --fs-body:    1.125rem;   /* 18px */
+  --lh-body:    1.6;
+  --measure:    68ch;
+
+  /* 4pt scale */
+  --s-1: 0.25rem; --s-2: 0.5rem; --s-3: 0.75rem;
+  --s-4: 1rem;    --s-6: 1.5rem; --s-8: 2rem;
+  --s-12: 3rem;   --s-16: 4rem;  --s-24: 6rem;
+}
+
+/* ---------- Reset & base ---------- */
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; tab-size: 4; }
+html, body { margin: 0; padding: 0; }
+body {
+  font-family: var(--font-body);
+  font-size: var(--fs-body);
+  line-height: var(--lh-body);
+  font-optical-sizing: auto;
+  font-variant-numeric: lining-nums proportional-nums;
+  background: var(--bg);
+  color: var(--text);
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Selection */
+::selection { background: var(--accent-soft); color: var(--text); }
+
+/* Focus */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 2px;
+}
+
+/* ---------- Skip link ---------- */
+.skip-link {
+  position: fixed;
+  top: -100px; left: var(--s-4);
+  z-index: 100;
+  padding: var(--s-2) var(--s-4);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  text-decoration: none;
+  transition: top 150ms ease-out;
+}
+.skip-link:focus-visible { top: var(--s-4); }
+
+/* ---------- Reading progress ---------- */
+.progress {
+  position: fixed; top: 0; left: 0; right: 0;
+  height: 2px;
+  background: transparent;
+  z-index: 50;
+  pointer-events: none;
+}
+.progress__bar {
+  height: 100%;
+  width: 0;
+  background: var(--accent);
+  transform-origin: left;
+  transition: width 90ms linear;
+}
+
+/* ---------- Top edge fade ---------- */
+.page-fade-top {
+  position: fixed;
+  top: 0; left: 0; right: 0;
+  height: 24px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, var(--bg) 0%, transparent 100%);
+  z-index: 22;
+}
+
+/* ---------- Language switch ---------- */
+.lang-switch {
+  position: fixed;
+  top: var(--s-4); right: var(--s-4);
+  z-index: 30;
+  display: flex;
+  padding: 2px;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 500;
+}
+.lang-switch a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  padding: 0 var(--s-3);
+  border-radius: 999px;
+  color: var(--text-muted);
+  text-decoration: none;
+  transition: color 150ms, background 150ms;
+}
+.lang-switch a:hover { color: var(--text); }
+.lang-switch a[aria-current="true"] { color: var(--accent); background: var(--accent-soft); }
+/* Below 1024px the ToC is a bar across the top; keep its toggle clear of the switch. */
+@media (max-width: 1023px) {
+  .lang-switch ~ .layout .toc-rail { padding-right: calc(var(--s-6) + 7rem); }
+}
+
+/* ---------- Section indicator (phase 3) ---------- */
+.section-indicator {
+  position: fixed;
+  top: var(--s-4); left: var(--s-4);
+  z-index: 30;
+  display: flex; align-items: center;
+  min-height: 36px;
+  padding: var(--s-2) var(--s-3);
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  max-width: 32ch;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(.22, 1, .36, 1);
+  pointer-events: none;
+}
+.section-indicator.is-visible { opacity: 1; }
+
+@media (max-width: 640px) { .section-indicator { display: none; } }
+
+/* ---------- Layout ---------- */
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 100%;
+  padding: var(--s-24) var(--s-6) var(--s-16);
+}
+/* From 1024px the ToC sits at the left edge and the article takes the rest of
+   the width, so wide tables fit without scrolling. Prose keeps a reading
+   measure through the .article rules below. */
+@media (min-width: 1024px) {
+  .layout {
+    grid-template-columns: 220px minmax(0, 1fr);
+    column-gap: var(--s-8);
+    justify-content: start;
+    padding: var(--s-24) var(--s-8) var(--s-24) var(--s-6);
+  }
+}
+
+/* ---------- Table of contents ---------- */
+.toc {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.toc__heading {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  margin: 0 0 var(--s-3);
+}
+.toc__list { list-style: none; padding: 0; margin: 0; }
+.toc__list .toc__list { padding-left: var(--s-4); margin-top: var(--s-1); margin-bottom: var(--s-2); }
+.toc__item { position: relative; }
+.toc__link {
+  display: block;
+  padding: 4px 0 4px 14px;
+  color: var(--text-muted);
+  text-decoration: none;
+  border-left: 1px solid transparent;
+  transition: color 120ms, border-color 120ms;
+}
+.toc__link:hover { color: var(--text); }
+.toc__link.is-active {
+  color: var(--accent);
+  font-weight: 600;
+}
+.toc__link.is-active::before {
+  content: "▸";
+  position: absolute;
+  left: 0;
+  top: 4px;
+  color: var(--accent);
+  font-size: 0.7rem;
+  line-height: 1.55;
+}
+
+/* Mobile/tablet ToC = sticky accordion at top */
+@media (max-width: 1023px) {
+  .toc-rail {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    background: color-mix(in oklch, var(--bg) 92%, transparent);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+    margin: calc(var(--s-24) * -1) calc(var(--s-6) * -1) var(--s-12);
+    padding: var(--s-4) var(--s-6);
+    border-bottom: 1px solid var(--rule);
+  }
+  .toc-rail__toggle {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 0.875rem;
+    font-weight: 500;
+    cursor: pointer;
+  }
+  .toc-rail__toggle svg {
+    transition: transform 200ms cubic-bezier(.22,1,.36,1);
+  }
+  .toc-rail[data-open="true"] .toc-rail__toggle svg {
+    transform: rotate(180deg);
+  }
+  .toc {
+    max-height: 0;
+    overflow: hidden;
+    transition: max-height 250ms cubic-bezier(.22,1,.36,1);
+  }
+  .toc-rail[data-open="true"] .toc {
+    max-height: 70vh;
+    overflow-y: auto;
+    margin-top: var(--s-4);
+    scrollbar-width: none;
+  }
+  .toc-rail[data-open="true"] .toc::-webkit-scrollbar { display: none; }
+  .toc__heading { display: none; }
+}
+
+@media (min-width: 1024px) {
+  .toc-rail {
+    position: sticky;
+    top: var(--s-12);
+    align-self: start;
+    max-height: calc(100vh - var(--s-24));
+    overflow-y: auto;
+    padding-right: var(--s-4);
+    scrollbar-width: none;
+    -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+            mask-image: linear-gradient(to bottom, #000 calc(100% - 32px), transparent);
+  }
+  .toc-rail::-webkit-scrollbar { display: none; }
+  .toc-rail__toggle { display: none; }
+}
+
+/* ---------- Sidenote rail ---------- */
+.sidenote-rail { display: none; }
+
+/* ---------- Article ---------- */
+.article {
+  max-width: none;
+  margin: 0;
+  position: relative;
+}
+/* Prose keeps a readable line length; tables, figures and code use the full width. */
+.article :is(p, ul, ol, dl, blockquote) { max-width: 110ch; }
+.article :is(td, th) :is(p, ul, ol, dl, blockquote) { max-width: none; }
+
+.article-header { margin-bottom: var(--s-16); }
+
+.eyebrow {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin: 0 0 var(--s-4);
+}
+
+h1 {
+  font-family: var(--font-body);
+  font-size: clamp(2rem, 1.6rem + 1.8vw, 2.875rem);
+  font-weight: 500;
+  line-height: 1.12;
+  letter-spacing: -0.018em;
+  text-wrap: balance;
+  margin: 0 0 var(--s-4);
+  color: var(--text);
+}
+
+/* Section */
+section { margin-top: var(--s-16); }
+
+h2 {
+  font-family: var(--font-body);
+  font-size: 1.875rem;
+  font-weight: 500;
+  line-height: 1.18;
+  letter-spacing: -0.012em;
+  text-wrap: balance;
+  margin: 0 0 var(--s-4);
+  color: var(--text);
+  scroll-margin-top: var(--s-12);
+  position: relative;
+}
+h2::before {
+  content: "";
+  display: block;
+  width: 56px;
+  height: 1px;
+  background: var(--rule-strong);
+  margin-bottom: var(--s-6);
+}
+
+h3 {
+  font-family: var(--font-body);
+  font-size: 1.375rem;
+  font-weight: 500;
+  line-height: 1.25;
+  letter-spacing: -0.008em;
+  text-wrap: balance;
+  margin: var(--s-12) 0 var(--s-3);
+  color: var(--text);
+  scroll-margin-top: var(--s-12);
+}
+
+h4 {
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--text);
+  margin: var(--s-8) 0 var(--s-3);
+}
+
+/* Anchor link on hover */
+.heading-anchor {
+  position: absolute;
+  left: -1.4em;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 1em; height: 1em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-faint);
+  text-decoration: none;
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 500;
+  opacity: 0;
+  transition: opacity 150ms, color 150ms;
+}
+h2:hover .heading-anchor,
+h3:hover .heading-anchor,
+h2 .heading-anchor:focus-visible,
+h3 .heading-anchor:focus-visible { opacity: 1; }
+.heading-anchor:hover { color: var(--accent); }
+@media (max-width: 768px) {
+  .heading-anchor { display: none; }
+}
+
+/* Body text */
+p, ul, ol, dl, blockquote, figure, table, pre {
+  margin: 0 0 var(--s-6);
+}
+p {
+  font-feature-settings: "kern", "liga";
+  text-wrap: pretty;
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  overflow-wrap: anywhere;
+}
+.section-lede {
+  font-style: italic;
+  font-size: 1.1875rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: var(--s-8);
+  max-width: 60ch;
+}
+
+a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.18em;
+  text-decoration-color: color-mix(in oklch, var(--accent) 50%, transparent);
+  transition: text-decoration-color 120ms;
+}
+a:hover { text-decoration-color: var(--accent); }
+
+strong { font-weight: 600; color: var(--text); }
+em { font-style: italic; }
+mark {
+  background: var(--bg-mark);
+  color: var(--text);
+  padding: 0 0.15em;
+  border-radius: 1px;
+}
+small { font-size: 0.875em; color: var(--text-muted); }
+abbr[title] { text-decoration: underline dotted; cursor: help; }
+kbd {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 0.8125em;
+  padding: 0.1em 0.4em;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-bottom-width: 2px;
+  border-radius: 3px;
+  color: var(--text);
+}
+
+/* Lists */
+ul, ol {
+  padding-left: 1.4em;
+}
+li {
+  margin-bottom: var(--s-2);
+}
+li::marker { color: var(--text-faint); }
+ul li::marker { content: "— "; }
+ol { list-style-type: decimal; }
+ol li::marker { font-family: var(--font-mono); font-size: 0.85em; }
+ul ul, ol ol, ul ol, ol ul { margin-top: var(--s-2); margin-bottom: 0; }
+
+dl.def {
+  display: grid;
+  grid-template-columns: minmax(8em, max-content) 1fr;
+  gap: var(--s-2) var(--s-6);
+  margin-bottom: var(--s-6);
+}
+dl.def dt {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--text);
+  padding-top: 0.15em;
+}
+dl.def dd { margin: 0; color: var(--text-muted); }
+
+/* Inline code */
+:not(pre) > code {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-feature-settings: "ss01", "calt" off;
+  font-variant-ligatures: none;
+  background: var(--bg-code);
+  color: var(--text);
+  padding: 0.12em 0.35em;
+  border-radius: 3px;
+  border: 1px solid var(--rule);
+  white-space: nowrap;
+}
+/* On phones a long path or branch name in prose must wrap instead of widening
+   the page. */
+@media (max-width: 767px) {
+  :is(p, li, dd, blockquote) > code { white-space: normal; overflow-wrap: anywhere; }
+}
+
+/* Code blocks */
+.codeblock {
+  position: relative;
+  margin: var(--s-8) 0;
+  background: var(--bg-code);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.codeblock__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-3);
+  padding: var(--s-2) var(--s-4);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  color: var(--text-subtle);
+  letter-spacing: 0.02em;
+}
+.codeblock__path {
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+.codeblock__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  flex-shrink: 0;
+}
+.codeblock__lang {
+  font-family: var(--font-ui);
+  font-weight: 600;
+  font-size: 0.6875rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.codeblock__copy {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  background: transparent;
+  border: 1px solid var(--rule);
+  color: var(--text-muted);
+  padding: var(--s-1) var(--s-3);
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border-radius: 3px;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 200ms cubic-bezier(.22,1,.36,1), color 150ms, border-color 150ms;
+}
+.codeblock__copy svg { width: 12px; height: 12px; }
+.codeblock:hover .codeblock__copy,
+.codeblock:focus-within .codeblock__copy { opacity: 1; }
+@media (hover: none) {
+  .codeblock__copy { opacity: 1; }
+}
+.codeblock__copy:hover { color: var(--text); border-color: var(--rule-strong); }
+.codeblock__copy.is-copied { color: var(--accent); border-color: var(--accent); }
+.codeblock pre {
+  margin: 0;
+  padding: var(--s-4) 0;
+  overflow-x: auto;
+  font-family: var(--font-mono);
+  font-size: 0.8125rem;
+  line-height: 1.65;
+  color: var(--text);
+  font-variant-ligatures: none;
+}
+.codeblock pre code {
+  display: block;
+  padding: 0 var(--s-4);
+  font-family: inherit;
+  font-size: inherit;
+  background: none;
+  border: 0;
+  white-space: pre;
+}
+
+/* Syntax (3 colors) */
+.tk-kw { color: var(--syn-keyword); font-weight: 500; }
+.tk-str { color: var(--syn-string); }
+.tk-com { color: var(--syn-comment); font-style: italic; }
+.tk-num { color: var(--syn-keyword); }
+.tk-fn { color: var(--text); font-weight: 500; }
+
+/* Diff hints */
+.tk-add { background: color-mix(in oklch, var(--accent-soft) 50%, transparent); display: inline-block; width: 100%; }
+.tk-del { background: color-mix(in oklch, var(--bg-mark) 25%, transparent); display: inline-block; width: 100%; opacity: 0.85; }
+
+/* Blockquote */
+blockquote {
+  margin: var(--s-8) 0;
+  padding-left: var(--s-6);
+  border-left: 1px solid var(--rule-strong);
+  font-style: italic;
+  color: var(--text-muted);
+  font-size: 1.125rem;
+}
+blockquote cite {
+  display: block;
+  margin-top: var(--s-2);
+  font-style: normal;
+  font-family: var(--font-ui);
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+
+/* Pull quote */
+.pullquote {
+  font-family: var(--font-body);
+  font-style: italic;
+  font-weight: 350;
+  font-size: clamp(1.5rem, 1.3rem + 0.7vw, 1.875rem);
+  line-height: 1.3;
+  text-wrap: balance;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  text-align: left;
+  margin: var(--s-12) 0;
+  padding: 0;
+  border: 0;
+  max-width: 22em;
+}
+
+/* Callouts — typographic only (NOTE / INSIGHT / CAUTION / ASIDE) */
+.callout {
+  margin: var(--s-8) 0;
+  padding-left: var(--s-6);
+  border: 0;
+  border-left: 1px solid var(--rule-strong);
+  font-style: normal;
+  color: var(--text);
+}
+.callout__label {
+  display: block;
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: var(--s-2);
+}
+.callout[data-callout="caution"] .callout__label { color: oklch(0.50 0.13 25); }
+.callout[data-callout="aside"] .callout__label { color: var(--text-subtle); }
+.callout p:last-child { margin-bottom: 0; }
+.callout em { color: var(--text-muted); }
+
+/* Collapsible block (:::details), collapsed by default */
+.details {
+  margin: var(--s-6) 0;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
+}
+.details > summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  padding: var(--s-3) 0;
+  cursor: pointer;
+  list-style: none;
+  font-family: var(--font-body);
+  font-size: 1.125rem;
+  font-weight: 600;
+  color: var(--text);
+}
+.details > summary::-webkit-details-marker { display: none; }
+.details > summary::before {
+  content: "";
+  width: 0.45em;
+  height: 0.45em;
+  border-right: 1.5px solid var(--text-subtle);
+  border-bottom: 1.5px solid var(--text-subtle);
+  transform: rotate(-45deg);
+  transition: transform 150ms;
+  flex: none;
+}
+.details[open] > summary::before { transform: rotate(45deg); }
+.details > summary:hover { color: var(--accent); }
+.details[open] { padding-bottom: var(--s-4); }
+.details > .table-wrap:first-of-type { margin-top: var(--s-2); }
+
+/* Legend — how-to-read notes for a table or figure: smaller, lighter, muted */
+.legend {
+  margin: var(--s-4) 0 var(--s-6);
+  font-size: 0.875rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+.legend p, .legend ul, .legend ol { margin-top: 0; margin-bottom: var(--s-2); }
+.legend > :last-child { margin-bottom: 0; }
+.legend li { margin-bottom: var(--s-1); }
+.legend strong { font-weight: 500; color: var(--text-muted); }
+
+/* Source — caption line above a code block: small, italic, muted */
+.source {
+  margin: var(--s-4) 0 var(--s-1);
+  font-size: 0.8125rem;
+  font-style: italic;
+  line-height: 1.5;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Matrix explorer — heat map overview, readable tables, filters and detail cards built from embedded JSON */
+.matrix { margin: var(--s-6) 0 var(--s-8); font-family: var(--font-ui); --mx-handled: oklch(0.55 0.09 165); --mx-partial: oklch(0.80 0.12 85); --mx-gap: oklch(0.52 0.16 30); }
+:where(.matrix) :is(button, input, select) { font-family: inherit; }
+.matrix__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.matrix__seg { display: inline-flex; border: 1px solid var(--rule-strong); border-radius: 6px; overflow: hidden; }
+.matrix__segbtn { font-size: 0.8125rem; padding: 0.35rem 0.9rem; color: var(--text-muted); background: transparent; border: 0; border-right: 1px solid var(--rule-strong); cursor: pointer; }
+.matrix__segbtn:last-child { border-right: 0; }
+.matrix__segbtn:hover { color: var(--text); }
+.matrix__segbtn[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+.matrix__search { flex: 1 1 14rem; min-width: 10rem; font-size: 0.875rem; color: var(--text); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 0.4rem 0.7rem; }
+.matrix__clear { font-size: 0.8125rem; color: var(--accent); background: transparent; border: 0; padding: 0.35rem 0.4rem; cursor: pointer; text-decoration: underline; }
+.matrix__clear[hidden], .matrix__pills[hidden] { display: none; }
+.matrix__filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin-top: var(--s-3); }
+.matrix__menu { position: relative; }
+.matrix__menusum { list-style: none; cursor: pointer; font-size: 0.8125rem; color: var(--text-muted); border: 1px solid var(--rule-strong); border-radius: 6px; padding: 0.35rem 0.7rem; background: var(--bg); }
+.matrix__menusum::-webkit-details-marker { display: none; }
+.matrix__menusum::after { content: " ▾"; }
+.matrix__menu.is-active > .matrix__menusum, .matrix__menu[open] > .matrix__menusum { color: var(--accent); border-color: var(--accent); }
+.matrix__menupanel { position: absolute; z-index: 5; top: calc(100% + 4px); left: 0; min-width: 14rem; max-height: 22rem; overflow: auto; padding: var(--s-2) var(--s-3); background: var(--bg); border: 1px solid var(--rule-strong); border-radius: 6px; box-shadow: 0 6px 20px oklch(0.3 0.02 85 / 0.14); }
+.matrix__menuhead { margin: var(--s-2) 0 0.15rem; font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); }
+.matrix__menuitem { display: block; padding: 0.15rem 0; font-size: 0.8125rem; color: var(--text); white-space: nowrap; cursor: pointer; }
+.matrix__kinds { display: inline-flex; flex-wrap: wrap; gap: 0.3rem; }
+.matrix__chip { display: inline-flex; align-items: center; gap: 0.3rem; font-size: 0.75rem; line-height: 1.2; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 999px; padding: 0.25rem 0.65rem; cursor: pointer; }
+.matrix__chip:hover { color: var(--text); border-color: var(--text-muted); }
+.matrix__chip[aria-pressed="true"] { color: var(--accent); background: var(--accent-soft); border-color: var(--accent); }
+.matrix__chipkey { display: inline-grid; place-items: center; width: 1.1rem; height: 1.1rem; font-size: 0.625rem; font-weight: 700; border-radius: 3px; background: var(--bg-elevated); color: var(--text); }
+.matrix__count { margin-left: auto; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__pills { display: flex; flex-wrap: wrap; gap: 0.35rem; margin-top: var(--s-3); }
+.matrix__pill { font-size: 0.75rem; color: var(--accent); background: var(--accent-soft); border: 1px solid var(--accent); border-radius: 999px; padding: 0.15rem 0.6rem; cursor: pointer; }
+.matrix__pill:hover { background: var(--bg); }
+.matrix__stage { margin-top: var(--s-4); }
+.matrix .table-wrap { margin: var(--s-3) 0 0; }
+
+/* overview heat map */
+.matrix__legend { display: flex; flex-wrap: wrap; align-items: center; gap: 0.3rem 0.9rem; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__legendlabel { margin-right: 0.2rem; }
+.matrix__legenditem { display: inline-flex; align-items: center; gap: 0.3rem; }
+.matrix__meanings { display: grid; grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr)); gap: 0.35rem 1.5rem; margin: var(--s-2) 0 0; padding: 0; list-style: none; font-size: 0.75rem; line-height: 1.45; color: var(--text-muted); }
+.matrix__meanings li { display: flex; gap: 0.5rem; align-items: flex-start; }
+.matrix__meanings .matrix__tile { flex: none; margin-top: 0.1rem; }
+.matrix__meanings strong { color: var(--text); font-weight: 600; }
+.matrix__heat { table-layout: fixed; border-collapse: separate; border-spacing: 3px; width: 100%; }
+.matrix__heat th, .matrix__heat td { padding: 0; border: 0; vertical-align: middle; }
+.matrix__corner { width: 9.5rem; }
+.matrix__ghead { font-size: 0.6875rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--text-muted); text-align: center; padding: 0.2rem 0 0.35rem; border-bottom: 2px solid var(--rule-strong); }
+.matrix__hbtn { display: block; width: 100%; font-size: 0.6875rem; line-height: 1.25; color: var(--text-muted); background: transparent; border: 0; border-radius: 4px; padding: 0.3rem 0.15rem; cursor: pointer; overflow-wrap: anywhere; text-align: center; letter-spacing: 0; text-transform: none; font-weight: 500; }
+.matrix__hbtn--row { text-align: left; font-size: 0.75rem; padding: 0.3rem 0.4rem; color: var(--text); }
+.matrix__hbtn:hover { background: var(--bg-elevated); color: var(--text); }
+.matrix__hbtn.is-sel { background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+.matrix__cell { display: flex; flex-wrap: wrap; align-content: center; justify-content: center; gap: 2px; width: 100%; min-height: 2.4rem; padding: 3px; background: var(--bg-elevated); border: 1px solid transparent; border-radius: 4px; cursor: pointer; }
+.matrix__cell:hover { border-color: var(--text-muted); }
+.matrix__cell.is-sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-ring); }
+.matrix__cell.is-empty { background: transparent; cursor: default; }
+.matrix__tile { display: inline-grid; place-items: center; box-sizing: border-box; width: 1.05rem; height: 1.05rem; font-size: 0.5625rem; font-weight: 700; line-height: 1; border-radius: 3px; border: 1.5px solid transparent; }
+.matrix__tile--handled { background: var(--mx-handled); color: #fff; }
+.matrix__tile--partial { background: var(--mx-partial); color: oklch(0.3 0.04 85); }
+.matrix__tile--gap { background: transparent; border-color: var(--mx-gap); color: var(--mx-gap); }
+.matrix__tile--neutral { background: var(--bg-elevated); border-color: var(--rule-strong); color: var(--text); }
+.matrix__tile--inferred { outline: 1.5px dashed var(--text); outline-offset: 1px; }
+.matrix__none { color: var(--rule-strong); }
+.matrix__hint { margin: var(--s-4) 0 0; font-size: 0.875rem; color: var(--text-muted); }
+
+/* detail cards */
+.matrix__detail { margin-top: var(--s-4); }
+.matrix__detailbar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); padding-bottom: var(--s-2); border-bottom: 1px solid var(--rule); }
+.matrix__detailhead { font-size: 0.9375rem; margin-right: auto; }
+.matrix__detailcount { color: var(--text-muted); font-size: 0.8125rem; }
+.matrix__cards { display: grid; gap: var(--s-3); margin-top: var(--s-3); }
+.matrix__card { padding: var(--s-3) var(--s-4); background: var(--bg-elevated); border-left: 3px solid var(--rule-strong); border-radius: 0 4px 4px 0; }
+.matrix__card--handled { border-left-color: var(--mx-handled); }
+.matrix__card--partial { border-left-color: var(--mx-partial); }
+.matrix__card--gap { border-left-color: var(--mx-gap); }
+.matrix__cardhead { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; font-size: 0.8125rem; }
+.matrix__cardwhere { margin-right: auto; }
+.matrix__badge { font-size: 0.6875rem; padding: 0.05rem 0.45rem; border-radius: 999px; border: 1px solid var(--rule-strong); color: var(--text-muted); }
+.matrix__badge--handled { border-color: var(--mx-handled); color: var(--mx-handled); }
+.matrix__badge--partial { border-color: oklch(0.6 0.12 85); color: oklch(0.45 0.1 85); }
+.matrix__badge--gap { border-color: var(--mx-gap); color: var(--mx-gap); }
+.matrix__badge--inferred { border-style: dashed; }
+.matrix__lib { margin: 0.5rem 0 0; padding-top: 0.4rem; border-top: 1px dashed var(--rule-strong); font-size: 0.8125rem; line-height: 1.5; color: var(--text-muted); }
+.matrix__lib strong, .matrix__libline strong { color: var(--text); font-weight: 600; }
+.matrix__libline { display: none; margin-top: 0.3rem; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__entry.is-open .matrix__libline { display: block; }
+.matrix__cardtext { margin: 0.4rem 0 0; font-size: 0.875rem; line-height: 1.55; }
+.matrix__evlist { margin: 0.5rem 0 0; padding: 0; list-style: none; font-size: 0.75rem; color: var(--text-muted); }
+.matrix__evlist li { margin: 0 0 0.2rem; overflow-wrap: anywhere; }
+.matrix__copy { margin-left: 0.4rem; padding: 0 0.4rem; font-size: 0.6875rem; color: var(--text-muted); background: transparent; border: 1px solid var(--rule-strong); border-radius: 3px; cursor: pointer; }
+.matrix__copy:hover { color: var(--accent); border-color: var(--accent); }
+.matrix__empty { margin: var(--s-4) 0; color: var(--text-muted); font-size: 0.875rem; }
+
+/* table view */
+.matrix__tablebar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-3); }
+.matrix__tbl { table-layout: fixed; }
+.matrix__rowlabel { width: 6.5rem; font-weight: 600; }
+.matrix__entry { margin: 0 0 var(--s-3); padding-left: 0.5rem; border-left: 3px solid var(--rule-strong); cursor: pointer; }
+.matrix__entry:last-child { margin-bottom: 0; }
+.matrix__entry--handled { border-left-color: var(--mx-handled); }
+.matrix__entry--partial { border-left-color: var(--mx-partial); }
+.matrix__entry--gap { border-left-color: var(--mx-gap); color: var(--text-muted); }
+.matrix__clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 4; line-clamp: 4; overflow: hidden; }
+.matrix__entry.is-open .matrix__clamp { display: block; }
+.matrix__kind { font-weight: 600; color: var(--text); }
+
+/* Callouts — boxed variants (INFO / WARNING / TIP / DANGER)
+   Subtle low-chroma tinted bg + thin colored border + icon. Not alert boxes. */
+.callout-box {
+  --cb-bg:     oklch(0.96 0.025 240);
+  --cb-border: oklch(0.78 0.06  240);
+  --cb-fg:     oklch(0.45 0.13  240);
+  margin: var(--s-8) 0;
+  padding: var(--s-4) var(--s-6);
+  background: var(--cb-bg);
+  border: 1px solid var(--cb-border);
+  border-radius: 6px;
+  display: grid;
+  grid-template-columns: 22px 1fr;
+  column-gap: var(--s-4);
+  align-items: start;
+  color: var(--text);
+}
+.callout-box__icon {
+  width: 22px; height: 22px;
+  color: var(--cb-fg);
+  margin-top: 1px;
+  flex-shrink: 0;
+}
+.callout-box__icon svg { width: 100%; height: 100%; }
+.callout-box__body { min-width: 0; }
+.callout-box__body > :first-child { margin-top: 0; }
+.callout-box__body > :last-child  { margin-bottom: 0; }
+.callout-box__body p { margin-bottom: var(--s-3); }
+.callout-box__body p:last-child { margin-bottom: 0; }
+.callout-box__body strong { color: var(--cb-fg); }
+.callout-box__body code {
+  background: color-mix(in oklch, var(--cb-fg) 8%, transparent);
+  border-color: color-mix(in oklch, var(--cb-fg) 22%, transparent);
+}
+.callout-box__body a { color: var(--cb-fg); }
+
+/* WARNING — amber */
+.callout-box[data-callout="warning"] {
+  --cb-bg:     oklch(0.96 0.045 75);
+  --cb-border: oklch(0.78 0.10  75);
+  --cb-fg:     oklch(0.50 0.13  75);
+}
+/* TIP — green */
+.callout-box[data-callout="tip"] {
+  --cb-bg:     oklch(0.96 0.030 145);
+  --cb-border: oklch(0.75 0.08  145);
+  --cb-fg:     oklch(0.45 0.12  145);
+}
+/* DANGER — rose */
+.callout-box[data-callout="danger"] {
+  --cb-bg:     oklch(0.96 0.040 25);
+  --cb-border: oklch(0.78 0.10  25);
+  --cb-fg:     oklch(0.48 0.15  25);
+}
+
+/* Tables. Premise: tables are document figures, not prose. They take the
+   full article width, which is wider than the prose measure, and prose inside
+   them wraps on word boundaries — only inline code and links are allowed to
+   break anywhere. */
+.table-wrap {
+  margin: var(--s-8) 0;
+  position: relative;
+  /* A table wider than the space it gets scrolls by itself, never the page. */
+  overflow-x: auto;
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  table-layout: auto;
+}
+th, td {
+  text-align: left;
+  padding: var(--s-3) var(--s-4) var(--s-3) 0;
+  border-bottom: 1px solid var(--rule);
+  vertical-align: top;
+}
+/* Long unbreakable tokens (inline code, URLs) are allowed to split so a table
+   fits the article width. Plain prose stays on word boundaries. The first
+   column usually names the row, so its code stays on one line. */
+th code, td code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+th a, td a { overflow-wrap: anywhere; }
+td:first-child code { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+/* In a row under a merged first-column cell, the first td is the second column. */
+tr.cont > td:first-child code { white-space: normal; overflow-wrap: anywhere; word-break: break-word; }
+th {
+  font-family: var(--font-ui);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.10em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+  border-bottom: 1px solid var(--rule-strong);
+  padding-bottom: var(--s-2);
+  min-width: 7ch;
+}
+td.num { font-variant-numeric: tabular-nums; font-feature-settings: "tnum"; text-align: right; padding-right: var(--s-6); }
+
+/* Figures */
+figure { margin: var(--s-8) 0; }
+figure img, figure svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: 2px;
+}
+figcaption {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  color: var(--text-subtle);
+  margin-top: var(--s-3);
+  font-style: normal;
+  line-height: 1.5;
+  max-width: 60ch;
+  text-align: center;
+  margin-left: auto;
+  margin-right: auto;
+}
+
+/* Framed figure — subtle panel + click-to-zoom */
+figure.framed {
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: var(--s-6) var(--s-6) var(--s-4);
+  margin: var(--s-8) 0;
+}
+figure.framed > figcaption {
+  margin-top: var(--s-4);
+  padding-top: var(--s-3);
+  border-top: 1px solid var(--rule);
+}
+figure.framed .zoomable {
+  cursor: zoom-in;
+  transition: opacity 200ms cubic-bezier(.22,1,.36,1);
+}
+figure.framed .zoomable:hover { opacity: 0.92; }
+figure.framed .zoomable:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: 4px;
+}
+
+/* Lightbox */
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  background: color-mix(in oklch, var(--bg) 6%, oklch(0 0 0));
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-8);
+  cursor: zoom-out;
+  opacity: 0;
+  transition: opacity 220ms cubic-bezier(.22,1,.36,1);
+}
+.lightbox[data-open="true"] {
+  display: flex;
+  opacity: 1;
+}
+.lightbox__inner {
+  max-width: 100%;
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s-4);
+}
+.lightbox__stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: min(1200px, 100%);
+  max-height: calc(100vh - 8rem);
+  width: 100%;
+  background: var(--bg-elevated);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  padding: var(--s-8);
+  box-shadow: 0 24px 64px -16px color-mix(in oklch, oklch(0 0 0) 40%, transparent);
+}
+.lightbox__stage img,
+.lightbox__stage svg {
+  max-width: 100%;
+  max-height: calc(100vh - 12rem);
+  width: 100%;
+  height: auto;
+  object-fit: contain;
+  display: block;
+}
+.lightbox__caption {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  color: oklch(0.85 0.005 260);
+  text-align: center;
+  max-width: 60ch;
+}
+.lightbox__close {
+  position: absolute;
+  top: var(--s-6);
+  right: var(--s-6);
+  background: transparent;
+  border: 1px solid color-mix(in oklch, oklch(1 0 0) 40%, transparent);
+  color: oklch(0.92 0.005 260);
+  width: 36px; height: 36px;
+  border-radius: 999px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--font-ui);
+  transition: border-color 150ms, color 150ms, background 150ms;
+}
+.lightbox__close:hover { background: color-mix(in oklch, oklch(1 0 0) 14%, transparent); border-color: color-mix(in oklch, oklch(1 0 0) 70%, transparent); }
+.lightbox__close svg { width: 16px; height: 16px; }
+
+
+/* Sidenote fade-in motion (phase 2) — degrades to opacity 1 without JS */
+.sidenote { transition: opacity 240ms cubic-bezier(.22, 1, .36, 1); }
+.js-on .sidenote { opacity: 0; }
+.js-on .sidenote.is-revealed { opacity: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .js-on .sidenote { opacity: 1; }
+}
+
+/* Sidenotes — desktop wide */
+.sidenote {
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  font-style: italic;
+}
+.sidenote .sidenote__num {
+  font-family: var(--font-mono);
+  font-style: normal;
+  font-weight: 600;
+  font-size: 0.6875rem;
+  color: var(--accent);
+  margin-right: var(--s-2);
+  letter-spacing: 0.05em;
+}
+/* No right rail: sidenotes render inline under their paragraph at every width. */
+.sidenote {
+  display: block;
+  margin: var(--s-4) 0 var(--s-6) var(--s-4);
+  padding-left: var(--s-4);
+  border-left: 1px solid var(--rule);
+}
+
+/* Footnote refs / hover popovers */
+.fnref {
+  font-family: var(--font-mono);
+  font-size: 0.7em;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: none;
+  vertical-align: super;
+  line-height: 0;
+  padding: 0 0.15em;
+  letter-spacing: 0.02em;
+  position: relative;
+}
+.fnref:hover { color: var(--text); }
+.fnref-popover {
+  position: absolute;
+  z-index: 40;
+  max-width: 360px;
+  padding: var(--s-3) var(--s-4);
+  background: var(--bg);
+  border: 1px solid var(--rule-strong);
+  border-radius: 4px;
+  box-shadow: 0 8px 24px -8px color-mix(in oklch, var(--text) 12%, transparent);
+  font-family: var(--font-ui);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.55;
+  color: var(--text-muted);
+  letter-spacing: 0;
+  vertical-align: baseline;
+  pointer-events: none;
+}
+.fnref-popover[data-visible="true"] { pointer-events: auto; }
+
+/* Footnotes block */
+.footnotes ol { padding-left: 1.6em; }
+.footnotes li {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: var(--s-3);
+}
+.footnotes li:target { color: var(--text); }
+.fn-back {
+  font-family: var(--font-mono);
+  font-size: 0.85em;
+  margin-left: 0.4em;
+  text-decoration: none;
+  color: var(--text-faint);
+}
+.fn-back:hover { color: var(--accent); }
+
+/* Sources block */
+.sources ol { padding-left: 1.6em; }
+.sources li {
+  font-size: 0.9375rem;
+  line-height: 1.55;
+  color: var(--text-muted);
+  margin-bottom: var(--s-3);
+}
+.sources li::marker { font-family: var(--font-mono); font-size: 0.85em; }
+
+/* Glossary */
+.glossary-list dt {
+  font-family: var(--font-ui);
+  font-size: 0.875rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: var(--text);
+}
+dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: help; }
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  * { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; scroll-behavior: auto !important; }
+  html { scroll-behavior: auto; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html { scroll-behavior: smooth; }
+}
+
+/* ---------- Print ---------- */
+@media print {
+  :root {
+    --bg: #ffffff;
+    --text: #1a1a1a;
+    --text-muted: #444;
+    --text-subtle: #666;
+    --rule: #ddd;
+    --accent: #6b3a23;
+  }
+  .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
+  .codeblock__copy, .lightbox, .lang-switch { display: none !important; }
+  .matrix { display: none; }
+  .layout { display: block !important; padding: 0 !important; }
+  .article { max-width: 100% !important; }
+  body { font-size: 11pt; line-height: 1.5; }
+  h1 { font-size: 24pt; }
+  h2 { font-size: 16pt; page-break-after: avoid; }
+  h3 { font-size: 13pt; page-break-after: avoid; }
+  pre, table, figure { page-break-inside: avoid; }
+  a { color: var(--text); text-decoration: underline; }
+  a[href^="http"]::after {
+    content: " (" attr(href) ")";
+    font-size: 0.85em;
+    color: #666;
+    word-break: break-all;
+  }
+  .sidenote { display: block; margin: 0.5em 0; padding-left: 1em; border-left: 1px solid #ccc; }
+  .fnref-popover { display: none !important; }
+}
+</style>
+</head>
+
+<body>
+
+<a class="skip-link" href="#article">Skip to article</a>
+
+<div class="progress" aria-hidden="true">
+  <div class="progress__bar" id="progress-bar"></div>
+</div>
+
+<div class="section-indicator" id="section-indicator" aria-hidden="true">
+  <span class="section-indicator__label"></span>
+</div>
+
+<div class="page-fade-top" aria-hidden="true"></div>
+<!-- LANG SWITCH -->
+
+<div class="layout">
+
+  <!-- BEGIN: TABLE OF CONTENTS -->
+  <nav class="toc-rail" id="toc-rail" aria-label="On this page">
+    <button class="toc-rail__toggle" type="button" aria-expanded="false" aria-controls="toc">
+      <span>On this page</span>
+      <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg>
+    </button>
+    <div class="toc" id="toc">
+      <h2 class="toc__heading">On this page</h2>
+      <ol class="toc__list">
+        <li class="toc__item"><a class="toc__link" href="#section-id">Section title</a></li>
+      </ol>
+    </div>
+  </nav>
+  <!-- END: TABLE OF CONTENTS -->
+
+  <main id="article">
+    <article class="article">
+
+      <!-- BEGIN: ARTICLE HEADER -->
+      <header class="article-header">
+        <p class="eyebrow">{{EYEBROW}}</p>
+        <h1>{{TITLE}}</h1>
+      </header>
+      <!-- END: ARTICLE HEADER -->
+
+      <!-- BEGIN: ARTICLE BODY -->
+      <section aria-labelledby="section-id">
+        <h2 id="section-id">Section title<a class="heading-anchor" href="#section-id" aria-label="Link to Section title">#</a></h2>
+        <p class="section-lede"><em>Optional one-line italic summary of this section.</em></p>
+        <p>{{FIRST_PARAGRAPH}}</p>
+      </section>
+      <!-- END: ARTICLE BODY -->
+
+      <!-- BEGIN: FOOTNOTES (omit this section if no footnotes are used) -->
+      <section class="footnotes" aria-labelledby="footnotes" id="footnotes-section">
+        <h2 id="footnotes">Footnotes<a class="heading-anchor" href="#footnotes" aria-label="Link to Footnotes">#</a></h2>
+        <ol>
+          <li id="fn1">Footnote text. <a class="fn-back" href="#fnref1" aria-label="Back to reference 1">↩</a></li>
+        </ol>
+      </section>
+      <!-- END: FOOTNOTES -->
+
+      <!-- BEGIN: SOURCES (omit this section if no sources are cited) -->
+      <section class="sources" aria-labelledby="sources" id="sources-section">
+        <h2 id="sources">Sources<a class="heading-anchor" href="#sources" aria-label="Link to Sources">#</a></h2>
+        <ol>
+          <li>Source citation.</li>
+        </ol>
+      </section>
+      <!-- END: SOURCES -->
+
+      <!-- BEGIN: GLOSSARY (omit this section if no jargon needs defining) -->
+      <section aria-labelledby="glossary" id="glossary-section">
+        <h2 id="glossary">Glossary<a class="heading-anchor" href="#glossary" aria-label="Link to Glossary">#</a></h2>
+        <dl class="glossary-list">
+          <dt><dfn id="def-term">Term</dfn></dt>
+          <dd>Definition.</dd>
+        </dl>
+      </section>
+      <!-- END: GLOSSARY -->
+
+    </article>
+
+    <aside class="sidenote-rail" aria-hidden="true"></aside>
+
+  </main>
+</div>
+
+<div class="lightbox" id="lightbox" data-open="false" role="dialog" aria-modal="true" aria-label="Image viewer">
+  <button class="lightbox__close" id="lightbox-close" type="button" aria-label="Close image viewer">
+    <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8"/>
+    </svg>
+  </button>
+  <div class="lightbox__inner">
+    <div class="lightbox__stage" id="lightbox-stage"></div>
+    <div class="lightbox__caption" id="lightbox-caption"></div>
+  </div>
+</div>
+
+<textarea id="source-md" hidden readonly autocomplete="off">
+---
+title: {{TITLE}}
+generated_by: {{GENERATED_BY}}
+date: {{DATE}}
+tags: [{{TAGS}}]
+---
+
+# {{TITLE}}
+
+> {{LEDE}}
+
+## Section title
+
+*Optional italic lede summarising this section.*
+
+First paragraph of the article body.
+</textarea>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- Language versions ---------- */
+  // The head script chose a language; drop the other panes so every script
+  // below sees one language only.
+  const activeLang = document.documentElement.getAttribute('data-lang');
+  if (activeLang) {
+    document.querySelectorAll('.lang-pane').forEach(p => { if (p.dataset.lang !== activeLang) p.remove(); });
+    document.querySelectorAll('.lang-switch a').forEach(a => {
+      if (a.dataset.lang === activeLang) a.setAttribute('aria-current', 'true');
+    });
+  }
+
+  /* ---------- Reading time ---------- */
+  const article = document.querySelector('.article');
+  if (article) {
+    const text = article.innerText || article.textContent || '';
+    // CJK text has no spaces: count its characters at ~400 per minute.
+    const cjk = (text.match(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu) || []).length;
+    const words = text.replace(/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu, ' ').trim().split(/\s+/).filter(Boolean).length;
+    const minutes = Math.max(1, Math.round(words / 225 + cjk / 400));
+    const rt = document.getElementById('reading-time');
+    if (rt) rt.textContent = `~${minutes} min read`;
+  }
+
+  /* ---------- ToC scroll-spy ---------- */
+  const tocLinks = Array.from(document.querySelectorAll('.toc__link'));
+  const tocMap = new Map();
+  tocLinks.forEach(link => {
+    const id = link.getAttribute('href').slice(1);
+    const target = document.getElementById(id);
+    if (target) tocMap.set(target, link);
+  });
+
+  const indicatorLabel = document.querySelector('.section-indicator__label');
+
+  if ('IntersectionObserver' in window && tocMap.size > 0) {
+    let activeLink = null;
+    const observer = new IntersectionObserver((entries) => {
+      // Find the topmost intersecting heading
+      const visible = entries
+        .filter(e => e.isIntersecting)
+        .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top);
+      if (visible.length > 0) {
+        const link = tocMap.get(visible[0].target);
+        if (link && link !== activeLink) {
+          if (activeLink) activeLink.classList.remove('is-active');
+          link.classList.add('is-active');
+          activeLink = link;
+          if (indicatorLabel) indicatorLabel.textContent = link.textContent.trim();
+        }
+      }
+    }, {
+      rootMargin: '-10% 0px -70% 0px',
+      threshold: [0, 1]
+    });
+
+    tocMap.forEach((_link, target) => observer.observe(target));
+  }
+
+  /* ---------- Sidenote fade-in (phase 2) ---------- */
+  try {
+    const sidenotes = document.querySelectorAll('.sidenote');
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (reduced || !('IntersectionObserver' in window) || sidenotes.length === 0) {
+      sidenotes.forEach(sn => sn.classList.add('is-revealed'));
+    } else {
+      const sidenoteObserver = new IntersectionObserver(entries => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            entry.target.querySelectorAll('.sidenote').forEach(sn =>
+              sn.classList.add('is-revealed')
+            );
+            sidenoteObserver.unobserve(entry.target);
+          }
+        });
+      }, { rootMargin: '0px 0px -30% 0px' });
+
+      sidenotes.forEach(sn => {
+        const para = sn.closest('p, li, blockquote') || sn.parentElement;
+        if (para) sidenoteObserver.observe(para);
+      });
+    }
+  } catch (_) {
+    document.querySelectorAll('.sidenote').forEach(sn => sn.classList.add('is-revealed'));
+  }
+
+  /* ---------- Section indicator h1-visibility observer (phase 3) ---------- */
+  const indicator = document.getElementById('section-indicator');
+  const h1 = document.querySelector('article h1');
+  const hasH2 = document.querySelector('article h2') !== null;
+
+  if (indicator && h1 && hasH2 && 'IntersectionObserver' in window) {
+    const h1Observer = new IntersectionObserver(entries => {
+      const h1Visible = entries.some(e => e.isIntersecting);
+      indicator.classList.toggle(
+        'is-visible',
+        !h1Visible && indicatorLabel && indicatorLabel.textContent.length > 0
+      );
+    }, { threshold: 0 });
+    h1Observer.observe(h1);
+  }
+
+  /* ---------- ToC mobile accordion ---------- */
+  const tocRail = document.getElementById('toc-rail');
+  const tocToggle = tocRail.querySelector('.toc-rail__toggle');
+  if (tocToggle) {
+    tocToggle.addEventListener('click', () => {
+      const open = tocRail.getAttribute('data-open') === 'true';
+      tocRail.setAttribute('data-open', String(!open));
+      tocToggle.setAttribute('aria-expanded', String(!open));
+    });
+    // Close after navigating on mobile
+    tocLinks.forEach(link => link.addEventListener('click', () => {
+      if (window.matchMedia('(max-width: 1023px)').matches) {
+        tocRail.setAttribute('data-open', 'false');
+        tocToggle.setAttribute('aria-expanded', 'false');
+      }
+    }));
+  }
+
+  /* ---------- Copy buttons on code blocks ---------- */
+  document.querySelectorAll('.codeblock').forEach(block => {
+    const btn = block.querySelector('.codeblock__copy');
+    const code = block.querySelector('pre code');
+    if (!btn || !code) return;
+
+    btn.addEventListener('click', async () => {
+      const text = code.innerText;
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch (_) {
+        // Fallback
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        try { document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta);
+      }
+      const label = btn.querySelector('.copy-label');
+      const originalText = label ? label.textContent : 'Copy';
+      btn.classList.add('is-copied');
+      if (label) label.textContent = 'Copied';
+      setTimeout(() => {
+        btn.classList.remove('is-copied');
+        if (label) label.textContent = originalText;
+      }, 1400);
+    });
+  });
+
+  /* ---------- Reading progress bar ---------- */
+  const progressBar = document.getElementById('progress-bar');
+  function updateProgress() {
+    const docHeight = document.documentElement.scrollHeight - window.innerHeight;
+    const scrolled = window.scrollY;
+    const pct = docHeight > 0 ? Math.min(100, Math.max(0, (scrolled / docHeight) * 100)) : 0;
+    progressBar.style.width = pct + '%';
+  }
+  let progressFrame = null;
+  window.addEventListener('scroll', () => {
+    if (progressFrame) return;
+    progressFrame = requestAnimationFrame(() => {
+      updateProgress();
+      progressFrame = null;
+    });
+  }, { passive: true });
+  updateProgress();
+
+  /* ---------- Hover footnote popovers ---------- */
+  const fnrefs = Array.from(document.querySelectorAll('.fnref'));
+  let popover = null;
+  let hoverTimer = null;
+
+  function buildPopover() {
+    if (popover) return popover;
+    popover = document.createElement('div');
+    popover.className = 'fnref-popover';
+    popover.setAttribute('data-visible', 'false');
+    document.body.appendChild(popover);
+    return popover;
+  }
+
+  function showPopover(ref) {
+    if (window.matchMedia('(hover: none)').matches) return;
+    const id = ref.getAttribute('href').slice(1);
+    const fn = document.getElementById(id);
+    if (!fn) return;
+    const p = buildPopover();
+    // Strip the back-link
+    const html = Array.from(fn.cloneNode(true).childNodes)
+      .filter(n => !(n.nodeType === 1 && n.classList && n.classList.contains('fn-back')))
+      .map(n => n.outerHTML || n.textContent)
+      .join('');
+    p.innerHTML = html;
+    p.setAttribute('data-visible', 'true');
+    const rect = ref.getBoundingClientRect();
+    const popRect = p.getBoundingClientRect();
+    let left = rect.left + window.scrollX;
+    let top = rect.top + window.scrollY - popRect.height - 8;
+    // Clamp horizontally
+    const maxLeft = window.scrollX + document.documentElement.clientWidth - popRect.width - 12;
+    if (left > maxLeft) left = maxLeft;
+    if (left < 12) left = 12;
+    // Flip below if it would go off the top
+    if (top < window.scrollY + 8) top = rect.bottom + window.scrollY + 8;
+    p.style.left = left + 'px';
+    p.style.top = top + 'px';
+  }
+
+  function hidePopover() {
+    if (popover) popover.setAttribute('data-visible', 'false');
+  }
+
+  fnrefs.forEach(ref => {
+    ref.addEventListener('mouseenter', () => {
+      clearTimeout(hoverTimer);
+      hoverTimer = setTimeout(() => showPopover(ref), 200);
+    });
+    ref.addEventListener('mouseleave', () => {
+      clearTimeout(hoverTimer);
+      setTimeout(hidePopover, 120);
+    });
+    ref.addEventListener('focus', () => showPopover(ref));
+    ref.addEventListener('blur', hidePopover);
+  });
+  document.addEventListener('scroll', hidePopover, { passive: true });
+
+  /* ---------- Keyboard shortcuts ---------- */
+  // / = focus first ToC link
+  // g 1..9 = jump to nth top-level section
+  /* ---------- Matrix explorers ---------- */
+  // A ```matrix block embeds JSON: rows, columns (grouped), kinds and cells.
+  // Overview: a heat map (rows x columns, one small tile per kind) that you
+  // click to read the entries behind it. Table: the same data as readable
+  // tables, one group at a time. Filters, search and active-filter pills
+  // apply to both.
+  function initMatrix(root) {
+    const dataEl = root.querySelector('script.matrix__data');
+    let data;
+    try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
+    const ui = data.ui || {};
+    const tx = (k, d) => (ui[k] === undefined ? d : ui[k]);
+    const groups = [];
+    data.columns.forEach(c => { const g = c.group || ''; if (!groups.includes(g)) groups.push(g); });
+    const kind = {};
+    data.kinds.forEach(k => { kind[k.id] = { label: k.label, short: k.short || k.label.charAt(0) }; });
+    const col = {};
+    data.columns.forEach(c => { col[c.id] = c; });
+    const rowById = {};
+    data.rows.forEach(r => { rowById[r.id] = r; });
+    const STATES = { handled: tx('stateHandled', 'Handled'), partial: tx('statePartial', 'Range only'), gap: tx('stateGap', 'No explicit branch') };
+    const stateOf = e => e.state || (/^—/.test(e.text) ? 'gap' : 'handled');
+    const searchedOf = e => [].concat(e.searched || []);
+    const anyInferred = Object.values(data.cells).some(byRow => Object.values(byRow).some(list => list.some(e => e.inferred)));
+
+    const state = { view: 'overview', group: groups[0], rows: new Set(), cols: new Set(), kinds: new Set(), gaps: false, inferred: false, q: '', full: false, evidence: true, sel: { row: '', col: '' } };
+
+    const el = (tag, props, kids) => {
+      const n = document.createElement(tag);
+      Object.entries(props || {}).forEach(([k, v]) => {
+        if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v; else n.setAttribute(k, v);
+      });
+      (kids || []).forEach(c => n.append(c));
+      return n;
+    };
+    // `code` spans in the data become <code>; everything else stays text.
+    const rich = text => {
+      const frag = document.createDocumentFragment();
+      String(text).split('`').forEach((part, i) => {
+        if (!part) return;
+        frag.append(i % 2 ? el('code', { text: part }) : document.createTextNode(part));
+      });
+      return frag;
+    };
+    const shortOf = c => c.short || c.title;
+    const haystack = (colId, e) => [col[colId].title, kind[e.kind].label, e.text, e.lib ? e.lib.text : '', e.why || ''].concat(e.evidence || [], e.lib ? e.lib.evidence || [] : [], searchedOf(e)).join(' ').toLowerCase();
+    const entryOk = (colId, e) => {
+      if (state.kinds.size && !state.kinds.has(e.kind)) return false;
+      if (state.gaps && stateOf(e) !== 'gap') return false;
+      if (state.inferred && !e.inferred) return false;
+      if (state.q && !haystack(colId, e).includes(state.q)) return false;
+      return true;
+    };
+    const rowsShown = () => data.rows.filter(r => !state.rows.size || state.rows.has(r.id));
+    const colsShown = () => data.columns.filter(c => !state.cols.size || state.cols.has(c.id));
+    const cellEntries = (c, r) => ((data.cells[c.id] || {})[r.id] || []).filter(e => entryOk(c.id, e));
+    const total = () => { let n = 0; Object.values(data.cells).forEach(rs => Object.values(rs).forEach(l => { n += l.length; })); return n; };
+
+    const copy = (text, btn) => {
+      const done = () => { const old = btn.textContent; btn.textContent = tx('copied', 'Copied'); setTimeout(() => { btn.textContent = old; }, 1200); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, () => {});
+    };
+    const evidenceList = (e, only) => {
+      const items = (only || e.evidence || []).map(p => el('li', {}, [
+        el('code', { text: p }),
+        el('button', { type: 'button', class: 'matrix__copy', 'aria-label': tx('copy', 'Copy') + ' ' + p, text: tx('copy', 'Copy') }),
+      ]));
+      if (!only && searchedOf(e).length) items.push(el('li', {}, [el('span', { class: 'matrix__searched', text: tx('searched', 'Searched') + ': ' }), el('code', { text: searchedOf(e).join(', ') })]));
+      return items.length ? el('ul', { class: 'matrix__evlist' }, items) : null;
+    };
+    const badge = (cls, text) => el('span', { class: 'matrix__badge ' + cls, text });
+    const stateBadge = e => badge('matrix__badge--' + stateOf(e), STATES[stateOf(e)]);
+
+    /* ----- controls ----- */
+    const top = el('div', { class: 'matrix__top' });
+    const filters = el('div', { class: 'matrix__filters' });
+    const pills = el('div', { class: 'matrix__pills' });
+    const stage = el('div', { class: 'matrix__stage' });
+    const detail = el('div', { class: 'matrix__detail' });
+    const count = el('span', { class: 'matrix__count', 'aria-live': 'polite' });
+
+    const seg = el('div', { class: 'matrix__seg', role: 'group', 'aria-label': tx('view', 'View') });
+    [['overview', tx('viewOverview', 'Overview')], ['table', tx('viewTable', 'Table')]].forEach(([id, label]) => {
+      const b = el('button', { type: 'button', class: 'matrix__segbtn', 'data-view': id, text: label });
+      b.addEventListener('click', () => { state.view = id; render(); });
+      seg.append(b);
+    });
+    const search = el('input', { type: 'search', class: 'matrix__search', placeholder: tx('search', 'Search'), 'aria-label': tx('search', 'Search') });
+    search.addEventListener('input', () => { state.q = search.value.trim().toLowerCase(); render(); });
+    const clearAll = el('button', { type: 'button', class: 'matrix__clear', text: tx('clearAll', 'Clear all') });
+    const clearFilters = () => {
+      state.rows.clear(); state.cols.clear(); state.kinds.clear(); state.gaps = false; state.inferred = false; state.q = '';
+      state.sel = { row: '', col: '' }; search.value = '';
+    };
+    clearAll.addEventListener('click', () => { clearFilters(); render(); });
+    top.append(seg, search, clearAll);
+
+    // A dropdown with a checkbox list. `set` holds the ticked ids.
+    const menus = [];
+    const makeMenu = (label, sections, set) => {
+      const sum = el('summary', { class: 'matrix__menusum' });
+      const panel = el('div', { class: 'matrix__menupanel' });
+      const boxes = [];
+      sections.forEach(sec => {
+        if (sec.title) panel.append(el('div', { class: 'matrix__menuhead', text: sec.title }));
+        sec.items.forEach(it => {
+          const input = el('input', { type: 'checkbox' });
+          input.addEventListener('change', () => { if (input.checked) set.add(it.id); else set.delete(it.id); render(); });
+          boxes.push([input, it.id]);
+          panel.append(el('label', { class: 'matrix__menuitem' }, [input, document.createTextNode(' ' + it.label)]));
+        });
+      });
+      const d = el('details', { class: 'matrix__menu' }, [sum, panel]);
+      menus.push({ d, sum, label, set, boxes });
+      return d;
+    };
+    const rowMenu = makeMenu(tx('rows', 'Status'), [{ items: data.rows }], state.rows);
+    const colMenu = makeMenu(tx('columns', 'Repo'), groups.map(g => ({ title: g, items: data.columns.filter(c => (c.group || '') === g).map(c => ({ id: c.id, label: c.title })) })), state.cols);
+    document.addEventListener('click', ev => { menus.forEach(m => { if (m.d.open && !m.d.contains(ev.target)) m.d.open = false; }); });
+
+    const chips = [];
+    const kindWrap = el('div', { class: 'matrix__kinds', role: 'group', 'aria-label': tx('kinds', 'Client type') });
+    data.kinds.forEach(k => {
+      const b = el('button', { type: 'button', class: 'matrix__chip', 'aria-pressed': 'false', title: k.label }, [el('span', { class: 'matrix__chipkey', text: kind[k.id].short }), document.createTextNode(' ' + k.label)]);
+      b.addEventListener('click', () => { if (state.kinds.has(k.id)) state.kinds.delete(k.id); else state.kinds.add(k.id); render(); });
+      chips.push([b, () => state.kinds.has(k.id)]);
+      kindWrap.append(b);
+    });
+    const toggle = (label, key) => {
+      const b = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': 'false', text: label });
+      b.addEventListener('click', () => { state[key] = !state[key]; render(); });
+      chips.push([b, () => state[key]]);
+      return b;
+    };
+    filters.append(rowMenu, colMenu, kindWrap, toggle(tx('gaps', 'No explicit branch'), 'gaps'), ...(anyInferred ? [toggle(tx('inferred', 'Inferred'), 'inferred')] : []));
+    root.append(top, filters, pills, stage, detail);
+
+    /* ----- overview: heat map ----- */
+    const tile = (e) => el('span', { class: 'matrix__tile matrix__tile--' + stateOf(e) + (e.inferred ? ' matrix__tile--inferred' : ''), text: kind[e.kind].short, title: kind[e.kind].label + ': ' + STATES[stateOf(e)] + (e.inferred ? ' (' + tx('inferredShort', 'inferred') + ')' : '') });
+    function renderHeat() {
+      const cols = colsShown();
+      const rows = rowsShown();
+      const table = el('table', { class: 'matrix__heat' });
+      const g1 = el('tr', {}, [el('th', { class: 'matrix__corner', rowspan: '2' })]);
+      groups.forEach(g => {
+        const n = cols.filter(c => (c.group || '') === g).length;
+        if (n) g1.append(el('th', { class: 'matrix__ghead', colspan: String(n), text: g }));
+      });
+      const g2 = el('tr');
+      cols.forEach(c => {
+        const b = el('button', { type: 'button', class: 'matrix__hbtn' + (state.sel.col === c.id ? ' is-sel' : ''), title: c.title, text: shortOf(c) });
+        b.addEventListener('click', () => { state.sel = state.sel.col === c.id && !state.sel.row ? { row: '', col: '' } : { row: '', col: c.id }; render(); });
+        g2.append(el('th', { scope: 'col' }, [b]));
+      });
+      table.append(el('thead', {}, [g1, g2]));
+      const tbody = el('tbody');
+      rows.forEach(r => {
+        const rb = el('button', { type: 'button', class: 'matrix__hbtn matrix__hbtn--row' + (state.sel.row === r.id ? ' is-sel' : ''), text: r.label });
+        rb.addEventListener('click', () => { state.sel = state.sel.row === r.id && !state.sel.col ? { row: '', col: '' } : { row: r.id, col: '' }; render(); });
+        const tr = el('tr', {}, [el('th', { scope: 'row' }, [rb])]);
+        cols.forEach(c => {
+          const list = cellEntries(c, r);
+          const selected = state.sel.row === r.id && state.sel.col === c.id;
+          const b = el('button', { type: 'button', class: 'matrix__cell' + (selected ? ' is-sel' : '') + (list.length ? '' : ' is-empty'), 'aria-label': r.label + ', ' + c.title + ': ' + list.length });
+          list.forEach(e => b.append(tile(e)));
+          if (!list.length) b.append(el('span', { class: 'matrix__none', text: '·' }));
+          b.addEventListener('click', () => { state.sel = selected ? { row: '', col: '' } : { row: r.id, col: c.id }; render(); });
+          tr.append(el('td', {}, [b]));
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      const legend = el('div', { class: 'matrix__legend' }, [
+        el('span', { class: 'matrix__legendlabel', text: tx('legendTile', 'Each tile is one client type:') }),
+        ...data.kinds.map(k => el('span', { class: 'matrix__legenditem' }, [el('span', { class: 'matrix__tile matrix__tile--neutral', text: kind[k.id].short }), document.createTextNode(' ' + k.label)])),
+      ]);
+      const stateKeys = [['handled', 'stateHandledHint', ''], ['partial', 'statePartialHint', ''], ['gap', 'stateGapHint', '']].concat(anyInferred ? [['handled', 'inferredHint', ' matrix__tile--inferred']] : []);
+      const stateNames = { handled: STATES.handled, partial: STATES.partial, gap: STATES.gap };
+      const meanings = el('ul', { class: 'matrix__meanings' }, stateKeys.map(([s, hint, extra], i) => el('li', {}, [
+        el('span', { class: 'matrix__tile matrix__tile--' + s + extra }),
+        el('span', {}, [el('strong', { text: i === 3 ? tx('inferredLegend', 'Dashed outline: inferred') : stateNames[s] }), document.createTextNode(tx(hint, '') ? ' — ' : ''), rich(tx(hint, ''))]),
+      ])));
+      stage.replaceChildren(legend, meanings, el('div', { class: 'table-wrap matrix__heatwrap' }, [table]));
+    }
+
+    /* ----- table view ----- */
+    function entryBlock(e) {
+      const n = el('div', { class: 'matrix__entry matrix__entry--' + stateOf(e) + (state.full ? ' is-open' : ''), title: tx('expand', 'Click to expand or collapse') });
+      n.append(el('div', { class: 'matrix__clamp' }, [el('span', {}, [el('strong', { class: 'matrix__kind', text: kind[e.kind].label + ': ' }), rich(e.text)])]));
+      if (e.lib) n.append(el('div', { class: 'matrix__libline' }, [el('strong', { text: tx('libLabel', 'Library default') + ': ' }), rich(e.lib.text)]));
+      if (e.inferred && e.why) n.append(el('div', { class: 'matrix__libline' }, [el('strong', { text: tx('whyLabel', 'Why inferred') + ': ' }), rich(e.why)]));
+      n.addEventListener('click', ev => { if (!ev.target.closest('a, button, code')) n.classList.toggle('is-open'); });
+      return n;
+    }
+    function renderTable() {
+      const cols = colsShown().filter(c => (c.group || '') === state.group);
+      const tabs = el('div', { class: 'matrix__seg matrix__groups', role: 'group', 'aria-label': tx('groups', 'Group') });
+      groups.forEach(g => {
+        const b = el('button', { type: 'button', class: 'matrix__segbtn', 'aria-pressed': String(g === state.group), text: g });
+        b.addEventListener('click', () => { state.group = g; render(); });
+        tabs.append(b);
+      });
+      const full = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': String(state.full), text: tx('fullText', 'Full text') });
+      full.addEventListener('click', () => { state.full = !state.full; render(); });
+      const table = el('table', { class: 'matrix__tbl' });
+      const head = el('tr', {}, [el('th', { text: tx('rows', 'Status') })]);
+      cols.forEach(c => head.append(el('th', { text: c.title })));
+      table.append(el('thead', {}, [head]));
+      const tbody = el('tbody');
+      rowsShown().forEach(r => {
+        const cells = cols.map(c => cellEntries(c, r));
+        if (!cells.some(l => l.length)) return;
+        const tr = el('tr', {}, [el('td', { class: 'matrix__rowlabel', text: r.label })]);
+        cells.forEach(list => {
+          const td = el('td');
+          list.forEach(e => td.append(entryBlock(e)));
+          if (!list.length) td.append(el('span', { class: 'matrix__none', text: '·' }));
+          tr.append(td);
+        });
+        tbody.append(tr);
+      });
+      table.append(tbody);
+      stage.replaceChildren(el('div', { class: 'matrix__tablebar' }, [tabs, full]), el('div', { class: 'table-wrap' }, [table]));
+    }
+
+    /* ----- detail cards (overview) ----- */
+    function renderDetail() {
+      const active = state.sel.row || state.sel.col || state.q || state.gaps || state.inferred || state.kinds.size;
+      if (state.view !== 'overview') { detail.replaceChildren(); return; }
+      if (!active) {
+        detail.replaceChildren(el('p', { class: 'matrix__hint', text: tx('hint', 'Click a cell, a status or a repo to read the entries behind it. Search and the filters also list matching entries here.') }));
+        return;
+      }
+      const items = [];
+      colsShown().filter(c => !state.sel.col || c.id === state.sel.col).forEach(c => {
+        rowsShown().filter(r => !state.sel.row || r.id === state.sel.row).forEach(r => cellEntries(c, r).forEach(e => items.push([c, r, e])));
+      });
+      const bits = [];
+      if (state.sel.row) bits.push(rowById[state.sel.row].label);
+      if (state.sel.col) bits.push(col[state.sel.col].title);
+      const head = el('div', { class: 'matrix__detailhead' }, [
+        el('strong', { text: bits.length ? bits.join(' · ') : tx('matching', 'Matching entries') }),
+        el('span', { class: 'matrix__detailcount', text: ' ' + items.length }),
+      ]);
+      const ev = el('button', { type: 'button', class: 'matrix__chip matrix__chip--flag', 'aria-pressed': String(state.evidence), text: tx('showEvidence', 'Show evidence') });
+      ev.addEventListener('click', () => { state.evidence = !state.evidence; render(); });
+      const bar = el('div', { class: 'matrix__detailbar' }, [head, ev]);
+      if (state.sel.row || state.sel.col) {
+        const x = el('button', { type: 'button', class: 'matrix__clear', text: tx('clearSel', 'Clear selection') });
+        x.addEventListener('click', () => { state.sel = { row: '', col: '' }; render(); });
+        bar.append(x);
+      }
+      const list = el('div', { class: 'matrix__cards' });
+      items.forEach(([c, r, e]) => {
+        const card = el('article', { class: 'matrix__card matrix__card--' + stateOf(e) }, [
+          el('header', { class: 'matrix__cardhead' }, [
+            el('span', { class: 'matrix__cardwhere' }, [el('strong', { text: c.title }), document.createTextNode(' · ' + r.label)]),
+            badge('matrix__badge--kind', kind[e.kind].label), stateBadge(e), e.inferred ? badge('matrix__badge--inferred', tx('inferredShort', 'inferred')) : document.createTextNode(''),
+          ]),
+          el('p', { class: 'matrix__cardtext' }, [rich(e.text)]),
+        ]);
+        const evl = state.evidence ? evidenceList(e) : null;
+        if (evl) card.append(evl);
+        if (e.lib) {
+          card.append(el('p', { class: 'matrix__lib' }, [el('strong', { text: tx('libLabel', 'Library default') + ': ' }), rich(e.lib.text)]));
+          const levl = state.evidence ? evidenceList(e, e.lib.evidence || []) : null;
+          if (levl) card.append(levl);
+        }
+        if (e.inferred && e.why) card.append(el('p', { class: 'matrix__lib matrix__lib--why' }, [el('strong', { text: tx('whyLabel', 'Why inferred') + ': ' }), rich(e.why)]));
+        list.append(card);
+      });
+      if (!items.length) list.append(el('p', { class: 'matrix__empty', text: tx('empty', 'No entries match.') }));
+      detail.replaceChildren(bar, list);
+    }
+
+    /* ----- active-filter pills ----- */
+    function renderPills() {
+      const out = [];
+      const pill = (label, remove) => {
+        const b = el('button', { type: 'button', class: 'matrix__pill', 'aria-label': tx('remove', 'Remove') + ' ' + label }, [document.createTextNode(label + ' '), el('span', { 'aria-hidden': 'true', text: '×' })]);
+        b.addEventListener('click', () => { remove(); render(); });
+        out.push(b);
+      };
+      state.rows.forEach(id => pill(tx('rows', 'Status') + ': ' + rowById[id].label, () => state.rows.delete(id)));
+      state.cols.forEach(id => pill(tx('columns', 'Repo') + ': ' + shortOf(col[id]), () => state.cols.delete(id)));
+      state.kinds.forEach(id => pill(tx('kinds', 'Client type') + ': ' + kind[id].label, () => state.kinds.delete(id)));
+      if (state.gaps) pill(tx('gaps', 'No explicit branch'), () => { state.gaps = false; });
+      if (state.inferred) pill(tx('inferred', 'Inferred'), () => { state.inferred = false; });
+      if (state.q) pill(tx('search', 'Search') + ': ' + state.q, () => { state.q = ''; search.value = ''; });
+      pills.replaceChildren(...out);
+      pills.hidden = !out.length;
+      clearAll.hidden = !(out.length || state.sel.row || state.sel.col);
+    }
+
+    function visibleCount() {
+      let n = 0;
+      colsShown().forEach(c => rowsShown().forEach(r => { n += cellEntries(c, r).length; }));
+      return n;
+    }
+    function render() {
+      root.dataset.view = state.view;
+      seg.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.view === state.view)));
+      chips.forEach(([b, on]) => b.setAttribute('aria-pressed', String(on())));
+      menus.forEach(m => {
+        m.boxes.forEach(([input, id]) => { input.checked = m.set.has(id); });
+        m.sum.textContent = m.label + ': ' + (m.set.size ? m.set.size + ' ' + tx('selected', 'selected') : tx('all', 'all'));
+        m.d.classList.toggle('is-active', m.set.size > 0);
+      });
+      renderPills();
+      if (state.view === 'overview') renderHeat(); else renderTable();
+      renderDetail();
+      count.textContent = tx('shown', 'Showing {n} of {m} entries').replace('{n}', visibleCount()).replace('{m}', total());
+      if (!count.parentNode) filters.append(count);
+    }
+    root.addEventListener('click', ev => {
+      const b = ev.target.closest('.matrix__copy');
+      if (b) copy(b.parentNode.querySelector('code').textContent, b);
+    });
+    render();
+  }
+  document.querySelectorAll('.matrix').forEach(initMatrix);
+  // Print shows the static tables: open every collapsed block first.
+  window.addEventListener('beforeprint', () => {
+    document.querySelectorAll('details.details:not([open])').forEach(d => { d.dataset.wasClosed = '1'; d.open = true; });
+  });
+  window.addEventListener('afterprint', () => {
+    document.querySelectorAll('details.details[data-was-closed]').forEach(d => { d.open = false; delete d.dataset.wasClosed; });
+  });
+
+  /* ---------- Lightbox ---------- */
+  const lightbox = document.getElementById('lightbox');
+  const lightboxStage = document.getElementById('lightbox-stage');
+  const lightboxCaption = document.getElementById('lightbox-caption');
+  const lightboxClose = document.getElementById('lightbox-close');
+  let lightboxLastFocus = null;
+
+  function openLightboxFor(target) {
+    const fig = target.closest('figure');
+    const cap = fig ? fig.querySelector('figcaption') : null;
+    // Clone the visible content (img or svg) into the stage.
+    const content = target.querySelector('img, svg') || (target.matches('img, svg') ? target : null);
+    if (!content) return;
+    lightboxLastFocus = document.activeElement;
+    lightboxStage.innerHTML = '';
+    const clone = content.cloneNode(true);
+    if (clone.tagName === 'IMG') {
+      clone.removeAttribute('width');
+      clone.removeAttribute('height');
+    }
+    lightboxStage.appendChild(clone);
+    lightboxCaption.textContent = cap ? cap.textContent.trim() : '';
+    lightbox.setAttribute('data-open', 'true');
+    document.documentElement.style.overflow = 'hidden';
+    requestAnimationFrame(() => lightboxClose.focus());
+  }
+
+  function closeLightbox() {
+    lightbox.setAttribute('data-open', 'false');
+    document.documentElement.style.overflow = '';
+    setTimeout(() => { lightboxStage.innerHTML = ''; }, 240);
+    if (lightboxLastFocus && typeof lightboxLastFocus.focus === 'function') {
+      lightboxLastFocus.focus();
+    }
+  }
+
+  document.querySelectorAll('figure.framed .zoomable').forEach(target => {
+    if (!target.hasAttribute('tabindex')) target.setAttribute('tabindex', '0');
+    if (!target.hasAttribute('role')) target.setAttribute('role', 'button');
+    target.addEventListener('click', () => openLightboxFor(target));
+    target.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openLightboxFor(target); }
+    });
+  });
+
+  lightbox.addEventListener('click', (e) => {
+    if (e.target === lightbox
+        || e.target.classList.contains('lightbox__inner')
+        || e.target.classList.contains('lightbox__stage')) closeLightbox();
+  });
+  lightboxClose.addEventListener('click', closeLightbox);
+
+  let gPrefix = false;
+  let gTimer = null;
+
+  document.addEventListener('keydown', (e) => {
+    if (lightbox.getAttribute('data-open') === 'true' && e.key === 'Escape') {
+      e.preventDefault();
+      closeLightbox();
+      return;
+    }
+
+    // Unmodified shortcuts: skip when typing or when a modifier is held.
+    if (e.target.matches('input, textarea')) return;
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+
+    if (e.key === '/') {
+      e.preventDefault();
+      const first = document.querySelector('.toc__link');
+      if (first) first.focus();
+      return;
+    }
+    if (e.key === 'g' || e.key === 'G') {
+      gPrefix = true;
+      clearTimeout(gTimer);
+      gTimer = setTimeout(() => { gPrefix = false; }, 800);
+      return;
+    }
+    if (gPrefix && /^[1-9]$/.test(e.key)) {
+      gPrefix = false;
+      clearTimeout(gTimer);
+      const topList = document.querySelector('.toc .toc__list');
+      const topLinks = topList ? Array.from(topList.children, li => li.querySelector('.toc__link')) : [];
+      const target = topLinks[parseInt(e.key, 10) - 1];
+      if (target) target.click();
+    }
+  });
+})();
+</script>
+
+</body>
+</html>

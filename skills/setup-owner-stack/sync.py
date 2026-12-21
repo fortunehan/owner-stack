@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
-"""把同目录的 core.md 写进各家 agent 的全局规则文件。
+"""把同目录的 core.md 和个人约定写进各家 agent 的全局规则文件。
 
 用法：
-  sync.py         写入。文件里还没有标记段时，先备份再把标记段插到开头。
-  sync.py check   只比对不写入，有不一致时退出码 1。
+  sync.py                  写入。文件里还没有标记段时，先备份再把标记段插到开头。
+  sync.py check            只比对不写入，有不一致时退出码 1。
+  sync.py personal         只写入个人约定，不写 core.md。
+  sync.py personal check   只比对个人约定。
 
 只处理本机已安装的 agent。标记段以外的内容不动。
 有 ~/.agents/rules/personal.md 时，它的内容接在 core.md 之后一起写入：个人的习惯放那里，不进仓库。
+协作约定只放在执行者 profile 里时用 personal；此时 personal.md 必须存在。
 任何一个文件的标记不成对时，所有文件都不写，退出码 2。
 """
 from __future__ import annotations
@@ -19,7 +22,7 @@ from pathlib import Path
 
 CORE = Path(__file__).resolve().parent / "core.md"
 START = "<!-- SHARED_RULES_START"
-START_LINE = START + " 由 setup-owner-stack 技能的 sync.py 从 core.md 写入；改内容请改 core.md 后重新同步 -->"
+START_LINE = START + " 由 setup-owner-stack 技能的 sync.py 写入；改内容请改 core.md 或 ~/.agents/rules/personal.md 后重新同步 -->"
 END_LINE = "<!-- SHARED_RULES_END -->"
 
 
@@ -66,14 +69,23 @@ def backup(path: Path) -> Path:
 
 def main() -> int:
     args = sys.argv[1:]
+    only_personal = args[:1] == ["personal"]
+    if only_personal:
+        args = args[1:]
     if args not in ([], ["check"]):
         print(__doc__)
         return 2
     write = not args
-    core = CORE.read_text(encoding="utf-8")
     personal = Path.home() / ".agents/rules/personal.md"
-    if personal.exists():
-        core = core.rstrip("\n") + "\n\n" + personal.read_text(encoding="utf-8")
+    if only_personal:
+        if not personal.exists():
+            print(f"找不到 {personal}，没有改动任何文件。")
+            return 2
+        core = personal.read_text(encoding="utf-8")
+    else:
+        core = CORE.read_text(encoding="utf-8")
+        if personal.exists():
+            core = core.rstrip("\n") + "\n\n" + personal.read_text(encoding="utf-8")
 
     plan = []
     for name, home, path in targets():

@@ -32,7 +32,8 @@ def poll(ids):
                 events[identity] = f'{kind} {identity} {request["id"]}'
                 break
         else:
-            busy = agent['status'] == 'running' or agent['backgroundWork']['count'] or agent['waitingOn']
+            background = (agent.get('backgroundWork') or {}).get('count')
+            busy = agent['status'] == 'running' or background or agent['waitingOn']
             events[identity] = ('RUNNING ' if busy else 'IDLE ') + identity
     return events
 

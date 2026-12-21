@@ -27,6 +27,27 @@ def check_clean(root):
         check_clean(module)
 
 
+def branch_of(root):
+    result = subprocess.run(['git', '--no-optional-locks', '-C', root, 'symbolic-ref', '-q', 'HEAD'],
+                            capture_output=True, text=True)
+    return result.stdout.rstrip('\n')
+
+
+def check_local_trunk(work, ref):
+    """没有 remote 时，本地主干就是主检出当前所在的分支；交付分支和别的分支都不算。"""
+    first = git_at(work, 'worktree', 'list', '--porcelain', '-z').split('\0\0', 1)[0].split('\0')
+    if 'bare' in first:
+        sys.exit('裸仓库没有主检出，认不出本地主干')
+    main = Path(first[0].removeprefix('worktree '))
+    if git_at(work, 'remote') or git_at(main, 'remote'):
+        sys.exit('仓库有 remote，需要已刷新的远端主干引用')
+    if ref == branch_of(work):
+        sys.exit('本地目标不能是交付工作树自己的分支')
+    trunk = branch_of(main)
+    if ref != trunk:
+        sys.exit(f'本地目标须是主检出所在的主干分支：{trunk or "主检出不在分支上"}')
+
+
 def check(work, target, commit):
     def git(*args):
         return git_at(work, *args)
@@ -38,19 +59,21 @@ def check(work, target, commit):
     if git('rev-parse', 'HEAD') != commit:
         sys.exit('HEAD 与交付提交不同')
     ref = git('rev-parse', '--symbolic-full-name', '--verify', '--end-of-options', target)
-    if not ref.startswith('refs/remotes/'):
-        sys.exit('需要已刷新的远端主干引用')
+    if ref.startswith('refs/heads/'):
+        check_local_trunk(work, ref)
+    elif not ref.startswith('refs/remotes/'):
+        sys.exit('需要已刷新的远端主干引用；仓库没有 remote 时用主检出所在的本地主干')
     check_clean(work)
     base = git('rev-parse', '--verify', ref)
     if git('merge-tree', '--write-tree', base, commit) != git('rev-parse', base + '^{tree}'):
-        sys.exit('合回远端主干会改变内容')
+        sys.exit('合回主干会改变内容')
     print(f'内容检查通过 {commit} -> {base}；尚需核实合入记录、占用、收据和清理授权')
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('worktree', type=Path)
-    parser.add_argument('remote')
+    parser.add_argument('remote', help='已刷新的远端主干，如 origin/main；仓库没有 remote 时用本地主干，如 main')
     parser.add_argument('commit')
     args = parser.parse_args()
     try:

@@ -7,14 +7,14 @@
 pstack 里有两层东西：一个 agent 怎么把一件事做好的手艺，和谁来做、按什么步骤走、用哪个模型的指挥。
 本仓库留下手艺，把指挥换成 `owner-mode` 加 Paseo 或 rex-pack。
 
-- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`plugins/paseo-worktree-project/`、`plugins/owner-dependencies/`、`.github/`、`.gitmodules`、`AGENTS.md` 和 `plugins/rex-pack` 子模块。
+- 自有内容只在 `skills/owner-mode/`、`skills/setup-owner-stack/`、`skills/report/`、`plugins/paseo-worktree-project/`、`plugins/owner-dependencies/`、`plugins/rex-session-panel/`、`.github/`、`GLOSSARY.md` 和 `AGENTS.md`。
 - 上游内容要么原样留着，要么列进下面的“不取的上游内容”整个删掉，不做局部修改。
 - 仓库里有什么，安装的人就装到什么：不想要的上游技能在这里删，不靠安装工具逐个关。
 
 `python3 .github/scripts/stack.py check` 守住这三条，每个 PR 都跑。
-`plugins/rex-pack` 固定到 [个人 fork](https://github.com/lideming0815/rex-pack)，不参与 pstack 同步。
-开发时运行 `git submodule update --init -- plugins/rex-pack`，只在子模块中修改 rex-pack。
-更新时先推送到 fork 并核实远端提交，再一起更新 gitlink 和安装脚本的 `PIN`、`TREE`（提交及其源码树）。
+rex-pack 用的是 [账本版](https://github.com/lideming0815/rex-pack-ledger)，在它自己的仓库里开发，不参与 pstack 同步，本仓库也不含它的代码。
+用哪个版本只记在安装脚本的 `PIN` 和 `TREE`（提交及其源码树）。
+更新时先推送到账本版并核实远端提交，再改这两个值。
 留下的上游技能里有几句话指向已不取的技能，检查会把它们列出来；这些句子不改，读到时跳过。
 
 ## 不取的上游内容
@@ -77,6 +77,7 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 自有内容里用自己的话写进去的做法，各取自上游哪个文件。
 上游改了这些文件时，回看对应的落点。
 两张表都由 `stack.py` 读取：标题与第一列的反引号路径保持现在的写法。
+“边界”里“自有内容只在”一行也由它读取：自有路径只在那一行增删，目录以 `/` 结尾。
 
 | 上游文件 | 我们的落点 | 取了什么 |
 | --- | --- | --- |
@@ -96,5 +97,8 @@ git push -u origin upstream-sync && gh pr create --base main --head upstream-syn
 | `skills/poteto-mode/SKILL.md` | `owner-mode/references/craft.md` | 所有者按时机读手艺技能；实现方法只作可选参考 |
 | `skills/poteto-mode/playbooks/bug-fix.md` | `owner-mode/references/craft.md` 的 `why`、`tdd` 行 | 查回归历史；有便宜测试入口时先写失败用例 |
 | `skills/poteto-mode/playbooks/feature.md` | `owner-mode/references/principles.md` 成形的切票行与新能力行 | 拆分骨架与并行工作，梳理状态与分支 |
+| `skills/poteto-mode/playbooks/prototype.md` | `owner-mode/assets/brief.md` 交付证据表“打样”行；`owner-mode/references/methods.md`“打样” | 交付决定而不是代码；草稿不进交付分支；多方案同页切换；观察即证据；选定方向另开票实现 |
+| `skills/poteto-mode/playbooks/visual-parity.md` | `owner-mode/assets/brief.md` 交付证据表“视觉等价”行；`owner-mode/references/methods.md`“视觉等价” | 覆盖各状态的基线先交、经核对；不改脚本和基线；逐像素比对，非零即失败 |
+| `skills/poteto-mode/playbooks/eval.md` | `owner-mode/assets/brief.md` 交付证据表“提示词、技能或模型配置”行；`owner-mode/references/methods.md`“提示词与技能评测” | 预先定死设计；对照组与阴性对照；被测者不知情、他家模型匿名盲评；试跑后预先定死次数或停止规则，独立重复，跑满后波动内无结论；从会话记录核对，只读本票的记录 |
 
 从上游新取用一条做法时，在表里加一行。

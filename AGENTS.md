@@ -13,9 +13,22 @@
 - 打算把改动回馈到 `upstream`（`lideming0815/owner-stack`）或 pstack。
 
 上游同步照 `upstream` 工作流开的 `upstream-sync` PR 走，不在此列。
-跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准。
-fork 在 `owner-mode` 里只多了 `references/cross-repo.md`、`SKILL.md` 里引用它的一行，和 `scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；合并后保留它们，并回看这份参考是否还对得上 owner-mode 的新文本。
+跟 `upstream`（`lideming0815/owner-stack`）同步时用真合并，`skills/` 以它为准，fork 独有的内容都要保留。
+完整清单是 fork 相对共同祖先的改动：合并前用 `git diff upstream/main...origin/main`（三个点）核对，合并后用 `git diff upstream/main HEAD` 回看实际保留的差异。
+两个点直接比较两端，会把 upstream 尚未合入的更新也算成 fork 差异，照它解决冲突会恢复旧内容或丢掉上游新增。
+其中要特别留意的是：
+
+- `skills/owner-mode/`：`references/craft.md`、`references/methods.md`、`references/cross-repo.md` 三个整文件（upstream 没有）；`SKILL.md` 里引用跨仓库批次的一行、“分工”里引用手艺技能索引的半句、“核对交付”里“PR 上的评审评论”一段；`assets/brief.md` 交付证据表的“打样”“视觉等价”“提示词、技能或模型配置”三行；`scripts/batch.py` 的顶层参数 `--repo`（及 `test_owner.py` 里的 `test_repo_option`）；`scripts/archive_check.py` 在仓库没有 remote（交付工作树和主检出都没有）时，接受主检出所在的本地主干分支作为合回目标（`check_local_trunk`，及 `test_archive_without_remote`）。
+- `skills/report/` 整个技能；`skills/setup-owner-stack/` 的 `personal` 参数（`SKILL.md` 一节、`sync.py`、`test_sync.py`）。
+- `plugins/owner-dependencies/`。
+- `.github/scripts/stack.py`：`EXPLICIT_SKILLS`、对 `craft.md` 的检查，以及 `update()` 只拉取和补链、**不调用 `sync.py`**。upstream 的 `update()` 会同步共用约定，误取它会把共用约定写回只该有个人约定的全局规则文件；`test_sync.py` 的 `test_stack_update_leaves_rule_files_alone` 守这一条。
+- `.github/UPSTREAM.md`：“自有内容只在”一行里的 fork 路径，对照表里 fork 加的行和扩写的行（如 `hillclimb.md`）。
+- `.github/README.md` 与 `.github/assets/overview-{dark,light}.svg`：安装和克隆地址指向 `fortunehan/owner-stack`，以及 report、依赖插件、`personal` 参数的说明。
+- `.github/workflows/check.yml`（report 与依赖插件的测试和类型检查、Python 3.9 容器任务）和 `upstream.yml`（同步时跑依赖插件测试）。
+
+合并后回看这些内容是否还对得上 owner-mode 的新文本。
 `batch.py` 冲突时以上游版本为底，重新加上 `--repo`：解析参数后、读工作树之前进入该目录，`record` 的相对 `--source` 先转成绝对路径。
+合并 upstream 或 pstack 的 PR 一律用 merge commit 合入，保留与上游的共同祖先。
 拿不准属于哪类时，开 PR。
 
 两种方式都在工作树里改，克隆留在 `main`，提交前跑 `python3 .github/scripts/stack.py check`。

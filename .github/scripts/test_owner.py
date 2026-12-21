@@ -64,6 +64,20 @@ class OwnerTest(unittest.TestCase):
         self.stub('paseo', 'exit 1')
         self.call(*wait, ok=False)
 
+    def test_wait_recorded_rows(self):
+        self.stub('paseo', '''if [ "$1" = permit ]; then echo '[]'; else echo "$LIST"; fi''')
+        # 行的形状录自 Paseo 0.21.1 的 `paseo ls --all --global --json`；backgroundWork 没有后台任务清单时不出现。
+        row = dict(id='c4a4b981-0000-4000-8000-000000000000', shortId='c4a4b98', name='-', provider='codex/gpt',
+                   thinking='high', status='idle', cwd='~/work', created='21 hours ago',
+                   createdAt='2026-12-12T16:39:45.487Z', updatedAt='2026-12-12T16:47:47.260Z',
+                   lastUserMessageAt='2026-12-12T16:39:50.030Z', archivedAt=None, waitingOn=0, background=False,
+                   labels={}, workspaceId=None)
+        wait = (sys.executable, TOOLS / 'wait_agents.py', '--once', row['id'])
+        for extra, label in [({}, 'IDLE'), (dict(backgroundWork={'count': 0}), 'IDLE'),
+                             (dict(backgroundWork={'count': 2}), 'RUNNING'), (dict(waitingOn=1), 'RUNNING')]:
+            self.env['LIST'] = json.dumps([dict(row, **extra)])
+            self.assertIn(label, self.call(*wait), extra)
+
     def test_defaults_and_binding(self):
         setup = (sys.executable, SETUP)
         batch = (sys.executable, TOOLS / 'batch.py')
@@ -149,6 +163,223 @@ class OwnerTest(unittest.TestCase):
         saved = json.loads((self.repo / '.owner-mode/remote/10-impl-1.json').read_text())
         self.assertEqual((saved['cwd'], saved['raw']), (str(work), 'done\n'))
 
+    def test_rex_job_receipt(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.call(*batch, 'start', 'two', '--platform', 'paseo')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") printf %s "$REPORT";;
+            *) exit 2;; esac''')
+
+        def job(**fields):
+            row = dict(id='job-A', status='done', workdir=str(self.repo), turn=1, command_id='c1')
+            self.env['STATUS'] = json.dumps(dict(job=dict(row, **fields)))
+
+        def record(name, ok=True, batch_name='one'):
+            self.call(*batch, 'record', batch_name, '--name', name, '--task', 'job-A', ok=ok)
+            return self.repo / f'.owner-mode/{batch_name}/{name}.json'
+
+        self.env['REPORT'] = 'round 1\n'
+        for status in ('running', 'blocked', 'no_result', 'error'):
+            job(status=status)
+            self.assertFalse(record('early', ok=False).exists())
+        job(workdir=str(self.home))
+        self.assertFalse(record('elsewhere', ok=False).exists())
+        job()
+        saved = json.loads(record('round-1').read_text())
+        self.assertEqual((saved['raw'], saved['round'], saved['turn']), ('round 1\n', 'c1', 1))
+        self.assertFalse(record('round-2', ok=False).exists())
+        self.env['REPORT'] = 'round 2\n'
+        job(turn=2, command_id='c2')
+        self.assertEqual(json.loads(record('round-2').read_text())['raw'], 'round 2\n')
+        job(command_id='c3')
+        self.env['REPORT'] = ''
+        self.assertFalse(record('empty', ok=False).exists())
+        self.env['REPORT'] = 'x'
+        self.assertFalse(record('paseo', ok=False, batch_name='two').exists())
+
+    def test_rex_receipt_refuses_a_round_that_changed_while_read(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") if [ -e "$HOME/read" ]; then echo "$AFTER"; else echo "$BEFORE"; fi;;
+            "result job-A --keep") touch "$HOME/read"; printf 'round 2';;
+            *) exit 2;; esac''')
+        row = dict(id='job-A', status='done', workdir=str(self.repo), turn=None, command_id='c1')
+        self.env['BEFORE'] = json.dumps(dict(job=row))
+        for after in (dict(command_id='c2'), dict(pending_command_id='c2'), dict(status='running')):
+            (self.home / 'read').unlink(missing_ok=True)
+            self.env['AFTER'] = json.dumps(dict(job=dict(row, **after)))
+            self.call(*batch, 'record', 'one', '--name', 'raced', '--task', 'job-A', ok=False)
+            self.assertFalse((self.repo / '.owner-mode/one/raced.json').exists())
+
+    def test_rex_receipt_lists_what_the_round_changed(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            "log --job job-A --json") echo "$LOG";;
+            *) exit 2;; esac''')
+        base = self.call('git', 'rev-parse', 'HEAD').strip()
+        (self.repo / 'MIRROR.md').write_text('已有未提交改动\n')
+        dirty = self.call('git', 'stash', 'create').strip()
+        launched = dict(op='job.launch', outcome='ok', detail=dict(command_id='c1', head=base, tree=base))
+        sent = dict(op='job.send', outcome='ok', detail=dict(command_id='c2', steered=False, head=base, tree=dirty))
+        steer = dict(op='job.send', outcome='ok', detail=dict(command_id='c2', steered=True))
+
+        def changed(name, *rows):
+            self.env['LOG'] = json.dumps(rows)
+            self.env['STATUS'] = json.dumps(dict(job=dict(
+                id='job-A', status='done', workdir=str(self.repo), turn=None, command_id=name)))
+            shown = self.call(*batch, 'record', 'one', '--name', name, '--task', 'job-A')
+            saved = json.loads((self.repo / f'.owner-mode/one/{name}.json').read_text())
+            return saved['changed'], shown
+
+        # 收据里只有这一轮的变化：评审没动文件就是空的，之前就脏着的文件不算。
+        self.assertEqual(changed('review', launched, sent, steer)[0], [])
+        (self.repo / 'MIRROR.md').write_text('又改了\n')
+        (self.repo / '新 文件').write_text('x')
+        files, shown = changed('rework', launched, sent, steer)
+        self.assertEqual(files, ['M MIRROR.md', 'A 新 文件'])
+        self.assertIn('新 文件', shown)
+        self.call('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qam', 'x')
+        self.assertEqual(changed('committed', launched, sent)[0], files)
+        self.assertEqual(self.call('git', 'status', '--porcelain', '-z'), '?? 新 文件\0')
+        # 说不准就写未知，不当作没改。
+        unfinished = dict(sent, outcome=None, detail={})
+        blind = dict(sent, detail=dict(command_id='c2', steered=False, head=base, tree=None))
+        for number, rows in enumerate(([], [launched, unfinished], [launched, blind])):
+            files, shown = changed(f'unknown-{number}', *rows)
+            self.assertIsNone(files)
+            self.assertIn('未知', shown)
+
+    def test_rex_receipt_closes_the_pane_it_collected(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'rex')
+        self.stub('rex-pack', '''case "$*" in
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            "cleanup job-A --done --if-reopenable $ROUND")
+                [ -s "$RECEIPT" ] || exit 9
+                echo "$CLOSED"; exit "$CODE";;
+            *) exit 2;; esac''')
+
+        def record(name, closed, code='0'):
+            path = self.repo / f'.owner-mode/one/{name}.json'
+            row = dict(id='job-A', status='done', workdir=str(self.repo), turn=None, command_id=name)
+            self.env.update(STATUS=json.dumps(dict(job=row)), ROUND=name, RECEIPT=str(path), CLOSED=closed, CODE=code)
+            shown = self.call(*batch, 'record', 'one', '--name', name, '--task', 'job-A')
+            self.assertEqual(json.loads(path.read_text())['raw'], 'report\n')
+            return shown
+
+        self.assertIn('窗格已收起', record('closed', '[{"pane":"closed","reason":null}]'))
+        kept = record('kept', '[{"pane":"none","reason":"worker pane is focused"}]')
+        self.assertIn('窗格没有收起：worker pane is focused', kept)
+        unsure = record('unsure', '[{"pane":"unconfirmed","reason":"Rex is unreachable"}]', '1')
+        self.assertIn('窗格没有收起：Rex is unreachable', unsure)
+        # 旧版 rex-pack 不认这个参数：收据照收，只说没收起。
+        self.assertIn('窗格没有收起', record('old', '', '2'))
+
+    def test_show_lists_the_state_nobody_wrote_down(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        work = self.home / 'ticket'
+        self.call('git', 'worktree', 'add', '-q', '-b', 'ticket', work, 'HEAD')
+        for name in ('one', 'two'):
+            self.call(*batch, 'start', name, '--platform', 'rex')
+        folder = Path(os.path.realpath(self.repo / '.owner-mode'))
+        self.stub('rex-pack', '''case "$*" in
+            "ls --all") echo "$JOBS";;
+            "log --all --json") echo "$LOG";;
+            "status job-A") echo "$STATUS";;
+            "result job-A --keep") echo report;;
+            *) exit 2;; esac''')
+        launched = [('job-A', folder / 'one/A.md'), ('job-B', folder / 'two/B.md'), ('job-C', None),
+                    ('job-gone', folder / 'one/gone.md'), (None, folder / 'one/failed.md')]
+        log = [dict(op='job.launch', job_id=task, detail=dict(brief=brief and str(brief))) for task, brief in launched]
+        self.env['LOG'] = json.dumps([dict(op='wt.create', job_id=None, detail=None), *log])
+
+        def jobs(**fields):
+            row = dict(dict(id='job-A', status='done', workdir=str(work), turn=None, command_id='c1'), **fields)
+            self.env.update(JOBS=json.dumps([row, dict(row, id='job-B'), dict(row, id='job-C')]),
+                            STATUS=json.dumps(dict(job=row)))
+
+        def show():
+            return self.call(*batch, 'show', 'one')
+
+        def line(task='job-A'):
+            return next(row for row in show().splitlines() if row.startswith(f'  {task} '))
+
+        head = self.call('git', 'rev-parse', '--short=7', 'HEAD').strip()
+        # 派单附件不是收据。
+        (folder / 'one/dispatch.json').write_text('[]')
+        jobs(status='running')
+        self.assertIn('还没写', show())
+        self.assertNotIn('job-B', show())
+        self.assertNotIn('job-C', show())
+        self.assertIn('job-B', self.call(*batch, 'show', 'two'))
+        self.assertIn('已清理', line('job-gone'))
+        self.assertIn(f'running，收了 0 份报告，ticket@{head}，{work}', line())
+        jobs()
+        self.assertIn('done，收了 0 份报告，本轮未收', line())
+        (folder / 'one/dispatch.json').unlink()
+        record = (*batch, 'record', 'one', '--task', 'job-A', '--name')
+        self.assertNotIn('前提', self.call(*record, 'first', cwd=work))
+        self.assertIn('done，收了 1 份报告，ticket', line())
+        jobs(command_id='c2')
+        self.assertIn('收了 1 份报告，本轮未收', line())
+        shown = self.call(*record, 'second', cwd=work)
+        self.assertIn('第 2 份', shown)
+        self.assertIn('前提', shown)
+        board = folder / 'one/board.md'
+        board.write_text('x')
+        os.utime(board, (board.stat().st_atime, board.stat().st_mtime - 3 * 3600))
+        (work / 'new.txt').write_text('x')
+        self.assertIn('3.0 小时前改过', show())
+        self.assertIn(f'ticket@{head}，有未提交', line())
+        # 合入后工作树清掉了，没收报告的任务也还在。
+        self.call('git', 'worktree', 'remove', '--force', work)
+        jobs(command_id='c3')
+        self.assertIn(f'收了 2 份报告，本轮未收，{work} 已不在', line())
+        self.env['JOBS'] = 'broken'
+        self.assertIn('rex-pack ls --all', show())
+
+    def test_attachments_do_not_count_as_reports(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'paseo')
+        for name, text in (('dispatch', '{"task": "a"}'), ('empty', '')):
+            (self.repo / f'.owner-mode/one/{name}.json').write_text(text)
+        report = self.home / 'result.md'
+        report.write_text('round 1')
+        self.assertNotIn('前提', self.call(*batch, 'record', 'one', '--name', 'r1', '--task', 'a', '--source', report))
+        self.assertIn('收据 r1：a ', self.call(*batch, 'show', 'one'))
+
+    def test_submodule_worktree_uses_the_batch_of_its_repository(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        source, work = self.home / 'source', self.home / 'module-ticket'
+        commit = ('git', '-c', 'user.name=t', '-c', 'user.email=t@example.com',
+                  'commit', '-q', '--allow-empty', '-m', 'x')
+        self.call('git', 'init', '-q', source, cwd=self.home)
+        self.call(*commit, cwd=source)
+        self.call('git', '-c', 'protocol.file.allow=always', 'submodule', '--quiet', 'add', source, 'module')
+        self.call(*commit)
+        self.call('git', 'worktree', 'add', '-q', '--detach', work, cwd=self.repo / 'module')
+        self.call(*batch, 'start', 'one', '--platform', 'paseo')
+        report = self.home / 'result.md'
+        report.write_text('round 1')
+        for number, folder in enumerate((self.repo / 'module', work)):
+            self.call(*batch, 'record', 'one', '--name', f'r{number}', '--task', 'a', '--source', report, cwd=folder)
+            saved = json.loads((self.repo / f'.owner-mode/one/r{number}.json').read_text())
+            self.assertEqual(saved['cwd'], str(folder))
+        # 以前在子模块里开的批次留在它自己的位置：原地续做，不另开，也不错写进主仓库的同名批次。
+        own = self.repo / '.git/modules/module'
+        for folder, name in (('.owner-mode', 'one'), ('.owner-mode', 'old'), ('.paseo-owner', 'older')):
+            (own / folder / name).mkdir(parents=True)
+            (own / folder / name / 'platform').write_text('paseo\n')
+            self.assertIn(f'.git/modules/module/{folder}/{name}', self.call(*batch, 'show', name, cwd=work))
+            self.call(*batch, 'start', name, '--platform', 'rex', cwd=work, ok=False)
+
     def test_install_conflict(self):
         launcher = self.home / '.local/bin/rex-pack'
         launcher.parent.mkdir(parents=True)
@@ -157,14 +388,28 @@ class OwnerTest(unittest.TestCase):
         self.assertEqual(launcher.read_text(), 'existing')
         self.assertFalse((self.home / '.agents').exists())
 
+    def test_upgrade_preview(self):
+        old = self.home / '.local/share/owner-stack' / ('rex-pack-' + 'a' * 40)
+        launcher = self.home / '.local/bin/rex-pack'
+        skill = self.home / '.agents/skills/rex-pack'
+        for folder in (old / 'skills/rex-pack', launcher.parent, skill.parent):
+            folder.mkdir(parents=True)
+        skill.symlink_to(old / 'skills/rex-pack')
+        launcher.write_text(f"CLI_PATH='{old}/dist/cli.js'\n")
+        self.assertIn(f'升级，启动器和技能链接改指新目录，旧目录保留: {old}', self.call(sys.executable, SETUP, 'init', 'rex'))
+        launcher.write_text('existing')
+        self.assertNotIn('升级', self.call(sys.executable, SETUP, 'init', 'rex'))
+        self.call(sys.executable, SETUP, 'init', 'rex', '--apply', ok=False)
+        self.assertEqual(launcher.read_text(), 'existing')
+        self.assertEqual(skill.resolve(), old / 'skills/rex-pack')
+
     def test_rex_source(self):
         setup = runpy.run_path(str(SETUP))
-        url = self.call('git', 'config', '-f', ROOT / '.gitmodules', '--get', 'submodule.plugins/rex-pack.url')
-        self.assertEqual(setup['PACK'], url.strip())
-        entry = self.call('git', '-C', ROOT, 'ls-files', '--stage', '--', 'plugins/rex-pack')
-        self.assertEqual(entry.split(), ['160000', setup['PIN'], '0', 'plugins/rex-pack'])
         preview = self.call(sys.executable, SETUP, 'init', 'rex')
-        self.assertIn(setup['TREE'], preview)
+        for pinned in ('PACK', 'PIN', 'TREE'):
+            self.assertIn(setup[pinned], preview)
+        self.assertRegex(setup['PIN'] + setup['TREE'], '^[0-9a-f]{80}$')
+        self.assertEqual(self.call('git', '-C', ROOT, 'ls-files', '--stage', '--', 'plugins/rex-pack', '.gitmodules'), '')
         self.assertFalse((self.home / '.local').exists())
 
     def test_archive(self):
@@ -188,6 +433,50 @@ class OwnerTest(unittest.TestCase):
                 path.unlink()
             else:
                 path.write_bytes(original)
+
+    def test_archive_without_remote(self):
+        # 没有 remote 的仓库只能合回主检出所在的本地主干；有 remote 时本地分支可能落后，仍只认远端引用。
+        url = self.call('git', 'remote', 'get-url', 'origin').strip()
+        self.call('git', 'remote', 'remove', 'origin')
+        self.call('git', 'switch', '-q', '-c', 'trunk')
+        work = self.home / 'work'
+        self.call('git', 'worktree', 'add', '-q', '-b', 'ticket', work, 'HEAD')
+        head = self.call('git', 'rev-parse', 'HEAD').strip()
+        check = (sys.executable, TOOLS / 'archive_check.py', work)
+        self.call(*check, 'trunk', head)
+        self.call(*check, 'refs/heads/trunk', head)
+        # 交付分支自己不是主干：比自己永远“不变”。
+        for target in ('ticket', 'HEAD', '@', 'HEAD^'):
+            self.call(*check, target, head, ok=False)
+        self.call('git', 'branch', 'other', head)
+        self.call(*check, 'other', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', 'HEAD^')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'update-ref', 'refs/heads/trunk', head)
+        # 只配在主检出上的 remote 也算仓库有 remote。
+        self.call('git', 'config', 'extensions.worktreeConfig', 'true')
+        self.call('git', 'config', '--worktree', 'remote.origin.url', url)
+        self.assertEqual(self.call('git', 'remote', cwd=work), '')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'config', '--worktree', '--unset', 'remote.origin.url')
+        self.call(*check, 'trunk', head)
+        # 主检出不在分支上，或硬切到交付分支，都认不出主干。
+        self.call('git', 'switch', '-q', '--detach')
+        self.call(*check, 'trunk', head, ok=False)
+        self.call('git', 'switch', '-q', '--ignore-other-worktrees', 'ticket')
+        for target in ('ticket', 'HEAD'):
+            self.call(*check, target, head, ok=False)
+        self.call('git', 'switch', '-q', 'trunk')
+        # 裸仓库没有主检出：它的 HEAD 不代表主干。
+        bare, bare_work = self.home / 'bare.git', self.home / 'bare-work'
+        self.call('git', 'init', '-q', '--bare', '-b', 'ticket', bare)
+        self.call('git', 'push', '-q', bare, 'trunk', 'ticket')
+        self.call('git', 'worktree', 'add', '-q', bare_work, 'ticket', cwd=bare)
+        bare_check = (sys.executable, TOOLS / 'archive_check.py', bare_work)
+        for target in ('ticket', 'HEAD', 'trunk'):
+            self.call(*bare_check, target, head, ok=False)
+        self.call('git', 'remote', 'add', 'origin', url)
+        self.call(*check, 'trunk', head, ok=False)
 
     def test_link(self):
         first = self.home / '.claude/skills/paseo-owner'
