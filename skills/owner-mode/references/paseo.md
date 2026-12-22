@@ -17,6 +17,8 @@
 它读 `paseo ls --json` 的 `status`、`waitingOn` 和可选的 `backgroundWork.count`，以及 `paseo permit ls --json` 的 `agentId`、`id`、`name`；Paseo 升级后先核对这些字段。
 出现 `ASK` 或 `PERMIT` 时读 `paseo logs <id> --json` 和 `paseo permit ls --json`，区分问题和权限，按授权答复后核对是否生效。
 提问可在运行中出现，答复后条目也可能滞留；按请求 ID 对账，不能看到过就忽略，也不要重复答复。
+不论从通知还是 `ASK` 得知，执行者的问题（`AskUserQuestion`、`request_user_input`）只在答案落在任务书和本批授权内时，用 `respond_to_permission` 的 `allow` 带上答案答复。
+超出授权的，以及由负责人直接发进执行者会话的消息引出的（`paseo logs` 里最近的 `user_message` 不是你发的），不答复也不 `deny`：`deny` 会关掉负责人面前的问题卡，附言只回到执行者；请求留着，在你的会话里告诉负责人哪个执行者在等什么问题，每个请求只提醒一次。
 `ERR`、非零退出或未知状态先核实；连续四次空闲只报 `IDLE`，不认作完成。
 用本轮日志中的最终答复作唯一收据；保存后才向原人 `paseo send`，独立评审和验收另开会话。
 只归档获准的 Workspace，托管工作树可能被删除，外部树可能保留；不顺手归档主控或删除分支。
