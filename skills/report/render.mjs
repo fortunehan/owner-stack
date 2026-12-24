@@ -439,13 +439,19 @@ function renderCode(lang, filename, raw) {
   return `<div class="codeblock">${header}<pre><code>${body}</code></pre></div>`;
 }
 
-// A matrix block names a JSON file (relative to the Markdown file). The data is
-// embedded in the page, inert, and the template script builds the explorer.
-function renderMatrix(ref) {
+// Defer embedding until all language versions have registered their files.
+const matrices = [];
+function registerMatrix(ref) {
   const rel = ref.trim();
   const file = path.resolve(imageBase, rel);
   if (!rel || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
     throw new RenderError(`matrix data file not found: ${file} (referenced as "${rel}")`);
+  }
+  const source = fs.realpathSync(file);
+  const existing = matrices.findIndex(m => m.source === source);
+  if (existing !== -1) {
+    matrices[existing].shared = true;
+    return `<!-- MATRIX ${existing} -->`;
   }
   let data;
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
@@ -461,6 +467,8 @@ function renderMatrix(ref) {
     }
     return seen;
   };
+  const isText = value => typeof value === 'string' || (value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length > 0 && Object.values(value).every(v => typeof v === 'string'));
   const rowIds = ids(data.rows, 'rows');
   const colIds = ids(data.columns, 'columns');
   const kindIds = ids(data.kinds, 'kinds');
@@ -472,15 +480,91 @@ function renderMatrix(ref) {
       need(Array.isArray(list), `cells.${col}.${row} must be an array`);
       for (const e of list) {
         need(kindIds.has(e.kind), `unknown kind "${e.kind}" in cells.${col}.${row}`);
-        need(typeof e.text === 'string', `an entry in cells.${col}.${row} has no "text"`);
-        need(e.lib === undefined || (e.lib && typeof e.lib.text === 'string'), `entry lib in cells.${col}.${row} needs a "text"`);
+        need(isText(e.text), `an entry in cells.${col}.${row} has no "text"`);
+        need(e.lib === undefined || (e.lib && isText(e.lib.text)), `entry lib in cells.${col}.${row} needs a "text"`);
         need(e.state === undefined || ['handled', 'partial', 'gap'].includes(e.state), `entry state in cells.${col}.${row} must be handled, partial or gap`);
       }
     }
   }
+  const index = matrices.length;
+  matrices.push({ source, data, id: `matrix:${index}`, shared: false });
+  return `<!-- MATRIX ${index} -->`;
+}
+
+// Also embedded in initMatrix. Only display fields are translatable, never ids or evidence.
+function localizeMatrix(data, lang) {
+  const primary = lang.split('-')[0];
+  function translate(item, keys) {
+    for (const key of keys) {
+      const value = item[key];
+      if (value && typeof value === 'object') {
+        item[key] = Object.hasOwn(value, lang) ? value[lang]
+          : Object.hasOwn(value, primary) ? value[primary] : Object.values(value)[0];
+      }
+    }
+  }
+  for (const row of data.rows) translate(row, ['label']);
+  for (const col of data.columns) translate(col, ['title', 'short', 'group', 'note']);
+  for (const kind of data.kinds) translate(kind, ['label', 'short']);
+  for (const rows of Object.values(data.cells)) {
+    for (const entries of Object.values(rows)) {
+      for (const entry of entries) {
+        translate(entry, ['text', 'why']);
+        if (entry.lib) translate(entry.lib, ['text']);
+      }
+    }
+  }
+  if (data.ui) translate(data.ui, Object.keys(data.ui));
+  return data;
+}
+
+function matrixScript(data, id) {
   const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  const fallback = escapeHtml((data.ui && data.ui.noscript) || 'This table needs JavaScript.');
-  return `<div class="matrix" data-matrix><script type="application/json" class="matrix__data">${json}</script><noscript><p class="matrix__empty">${fallback}</p></noscript></div>`;
+  return `<script type="application/json" class="matrix__data"${id ? ` id="${id}"` : ''}>${json}</script>`;
+}
+
+function staticMatrix({ rows, columns, kinds, cells, ui }) {
+  const rich = text => escapeHtml(text ?? '').split('`').map((part, i) =>
+    i % 2 && part ? `<code>${part}</code>` : part).join('');
+  const labels = new Map(kinds.map(k => [k.id, rich(k.label)]));
+  function line(entry) {
+    let html = `<strong>${labels.get(entry.kind)}</strong>: ${rich(entry.text)}`;
+    if (entry.lib) html += ` <em>${rich(ui?.libLabel ?? 'Library default')}: ${rich(entry.lib.text)}</em>`;
+    if (entry.inferred && entry.why) html += ` <em>${rich(ui?.whyLabel ?? 'Why inferred')}: ${rich(entry.why)}</em>`;
+    return html;
+  }
+  const groups = new Map();
+  for (const col of columns) {
+    const group = col.group || '';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(col);
+  }
+  let html = `<details class="details"><summary>${rich(ui?.staticTitle || 'Static tables')}</summary>`;
+  for (const [group, cols] of groups) {
+    if (group) html += `<p><strong>${rich(group)}</strong></p>`;
+    html += `<div class="table-wrap"><table><thead><tr><th>${rich(ui?.rows ?? 'Status')}</th>`;
+    for (const col of cols) html += `<th>${rich(col.title)}</th>`;
+    html += '</tr></thead><tbody>';
+    for (const row of rows) {
+      html += `<tr><td>${rich(row.label)}</td>`;
+      for (const col of cols) {
+        const entries = cells[col.id]?.[row.id];
+        html += `<td>${Array.isArray(entries) && entries.length ? entries.map(line).join('<br>') : '—'}</td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    for (const col of cols) if (col.note) html += `<p><em>${rich(col.title)}: ${rich(col.note)}</em></p>`;
+  }
+  return html + '</details>';
+}
+
+function renderMatrix({ data, id, shared }, lang) {
+  const local = localizeMatrix(shared ? structuredClone(data) : data, lang);
+  const fallback = escapeHtml(local.ui?.noscript || 'This table needs JavaScript.');
+  const explorer = shared ? `<div class="matrix" data-matrix="${id}">` : `<div class="matrix" data-matrix>${matrixScript(local)}`;
+  return explorer + `<noscript><p class="matrix__empty">${fallback}</p></noscript></div>`
+    + (local.static === false ? '' : staticMatrix(local));
 }
 
 function renderCallout(tag, body) {
@@ -815,7 +899,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'code' && t.lang === 'matrix') {
-      html += renderMatrix(t.body);
+      html += registerMatrix(t.body);
       continue;
     }
     if (t.type === 'code' || t.type === 'excerpt') {
@@ -1046,6 +1130,15 @@ for (const [i, d] of docs.entries()) {
 }
 const [first] = docs;
 const multi = docs.length > 1;
+
+// Keep unshared data inline and omit the shared lookup from standalone explorers.
+const sharedMatrices = matrices.filter(m => m.shared);
+fill(/\/\* MATRIX REF \*\//, sharedMatrices.length ? ' || document.getElementById(root.dataset.matrix)' : '');
+fill(/    \/\* MATRIX LANGUAGE \*\/\r?\n/, sharedMatrices.length ? `    (${localizeMatrix})(data, document.documentElement.lang);\n` : '');
+fill(/<!-- MATRIX DATA -->\r?\n/, sharedMatrices.map(m => matrixScript(m.data, m.id) + '\n').join(''));
+for (const doc of docs) {
+  doc.articleHtml = doc.articleHtml.replace(/<!-- MATRIX (\d+) -->/g, (_, index) => renderMatrix(matrices[index], doc.lang));
+}
 
 fill(/<html lang="[^"]*">/, `<html lang="${escapeHtml(first.lang)}">`);
 fill(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(first.meta.title)}</title>`);
