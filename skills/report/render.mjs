@@ -439,9 +439,8 @@ function renderCode(lang, filename, raw) {
   return `<div class="codeblock">${header}<pre><code>${body}</code></pre></div>`;
 }
 
-// A matrix block names a JSON file (relative to the Markdown file). The data is
-// embedded in the page, inert, and the template script builds the explorer.
-function renderMatrix(ref) {
+// Resolve display fields once for both the explorer and its static copy.
+function readMatrix(ref, lang) {
   const rel = ref.trim();
   const file = path.resolve(imageBase, rel);
   if (!rel || !fs.existsSync(file) || !fs.statSync(file).isFile()) {
@@ -451,36 +450,99 @@ function renderMatrix(ref) {
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
   catch (e) { throw new RenderError(`matrix ${rel}: invalid JSON (${e.message})`); }
   const need = (cond, msg) => { if (!cond) throw new RenderError(`matrix ${rel}: ${msg}`); };
-  const ids = (list, what) => {
+  const isText = value => typeof value === 'string' || (value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length > 0 && Object.values(value).every(v => typeof v === 'string'));
+  const tag = lang.toLowerCase();
+  const primary = tag.split('-')[0];
+  const resolveText = (item, key, path) => {
+    const value = item?.[key];
+    need(isText(value), `${path}.${key}: item has no "${key}" string or non-empty language map of strings`);
+    if (typeof value === 'string') return;
+    const tags = Object.keys(value);
+    const match = tags.find(t => t.toLowerCase() === tag) ?? tags.find(t => t.toLowerCase() === primary);
+    item[key] = value[match ?? tags[0]];
+  };
+  const ids = (list, what, required, optional = []) => {
     need(Array.isArray(list) && list.length, `"${what}" must be a non-empty array`);
     const seen = new Set();
-    for (const it of list) {
+    for (const [i, it] of list.entries()) {
       need(it && typeof it.id === 'string' && it.id, `every item in "${what}" needs an "id"`);
       need(!seen.has(it.id), `duplicate id "${it.id}" in "${what}"`);
       seen.add(it.id);
+      const path = `${what}[${i}]`;
+      resolveText(it, required, path);
+      for (const key of optional) if (it[key] !== undefined) resolveText(it, key, path);
     }
     return seen;
   };
-  const rowIds = ids(data.rows, 'rows');
-  const colIds = ids(data.columns, 'columns');
-  const kindIds = ids(data.kinds, 'kinds');
+  const rowIds = ids(data.rows, 'rows', 'label');
+  const colIds = ids(data.columns, 'columns', 'title', ['short', 'group', 'note']);
+  const kindIds = ids(data.kinds, 'kinds', 'label', ['short']);
+  for (const key of Object.keys(data.ui ?? {})) resolveText(data.ui, key, 'ui');
   need(data.cells && typeof data.cells === 'object', '"cells" must be an object');
   for (const [col, rows] of Object.entries(data.cells)) {
     need(colIds.has(col), `unknown column "${col}" in cells`);
     for (const [row, list] of Object.entries(rows)) {
       need(rowIds.has(row), `unknown row "${row}" in cells`);
       need(Array.isArray(list), `cells.${col}.${row} must be an array`);
-      for (const e of list) {
+      for (const [i, e] of list.entries()) {
+        const path = `cells.${col}.${row}[${i}]`;
         need(kindIds.has(e.kind), `unknown kind "${e.kind}" in cells.${col}.${row}`);
-        need(typeof e.text === 'string', `an entry in cells.${col}.${row} has no "text"`);
-        need(e.lib === undefined || (e.lib && typeof e.lib.text === 'string'), `entry lib in cells.${col}.${row} needs a "text"`);
+        resolveText(e, 'text', path);
+        if (e.lib !== undefined) resolveText(e.lib, 'text', `${path}.lib`);
+        if (e.why !== undefined) resolveText(e, 'why', path);
         need(e.state === undefined || ['handled', 'partial', 'gap'].includes(e.state), `entry state in cells.${col}.${row} must be handled, partial or gap`);
       }
     }
   }
+  return data;
+}
+
+function staticMatrix({ rows, columns, kinds, cells, ui }) {
+  const rich = text => escapeHtml(text ?? '').split('`').map((part, i) =>
+    i % 2 && part ? `<code>${part}</code>` : part).join('');
+  const labels = new Map(kinds.map(k => [k.id, rich(k.label)]));
+  function line(entry) {
+    let html = `<strong>${labels.get(entry.kind)}</strong>: ${rich(entry.text)}`;
+    if (entry.lib) html += ` <em>${rich(ui?.libLabel ?? 'Library default')}: ${rich(entry.lib.text)}</em>`;
+    if (entry.inferred && entry.why) html += ` <em>${rich(ui?.whyLabel ?? 'Why inferred')}: ${rich(entry.why)}</em>`;
+    return html;
+  }
+  const groups = new Map();
+  for (const col of columns) {
+    const group = col.group || '';
+    if (!groups.has(group)) groups.set(group, []);
+    groups.get(group).push(col);
+  }
+  let html = `<details class="details"><summary>${rich(ui?.staticTitle || 'Static tables')}</summary>`;
+  for (const [group, cols] of groups) {
+    if (group) html += `<p><strong>${rich(group)}</strong></p>`;
+    html += `<div class="table-wrap"><table><thead><tr><th>${rich(ui?.rows ?? 'Status')}</th>`;
+    for (const col of cols) html += `<th>${rich(col.title)}</th>`;
+    html += '</tr></thead><tbody>';
+    for (const row of rows) {
+      html += `<tr><td>${rich(row.label)}</td>`;
+      for (const col of cols) {
+        const entries = cells[col.id]?.[row.id];
+        html += `<td>${Array.isArray(entries) && entries.length ? entries.map(line).join('<br>') : '—'}</td>`;
+      }
+      html += '</tr>';
+    }
+    html += '</tbody></table></div>';
+    for (const col of cols) if (col.note) html += `<p><em>${rich(col.title)}: ${rich(col.note)}</em></p>`;
+  }
+  return html + '</details>';
+}
+
+let hasStaticMatrix = false;
+function renderMatrix(ref, lang) {
+  const data = readMatrix(ref, lang);
   const json = JSON.stringify(data).replace(/</g, '\\u003c').replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
-  const fallback = escapeHtml((data.ui && data.ui.noscript) || 'This table needs JavaScript.');
-  return `<div class="matrix" data-matrix><script type="application/json" class="matrix__data">${json}</script><noscript><p class="matrix__empty">${fallback}</p></noscript></div>`;
+  const fallback = escapeHtml(data.ui?.noscript || 'This table needs JavaScript.');
+  const explorer = `<div class="matrix" data-matrix><script type="application/json" class="matrix__data">${json}</script><noscript><p class="matrix__empty">${fallback}</p></noscript></div>`;
+  if (data.static === false) return explorer;
+  hasStaticMatrix = true;
+  return explorer + staticMatrix(data);
 }
 
 function renderCallout(tag, body) {
@@ -679,7 +741,7 @@ function tokenize(md, doc, offset = 0) {
       while (i < lines.length && !FENCE_CLOSE.test(lines[i])) { buf.push(lines[i]); i++; }
       out.push(lang === 'excerpt'
         ? excerptToken(doc, offset + opening, filename, buf, i < lines.length)
-        : { type: 'code', lang, filename, body: buf.join('\n') });
+        : { type: 'code', lang, filename, body: buf.join('\n'), docLang: doc.lang });
       i++; // skip closing fence
       continue;
     }
@@ -815,7 +877,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'code' && t.lang === 'matrix') {
-      html += renderMatrix(t.body);
+      html += renderMatrix(t.body, t.docLang);
       continue;
     }
     if (t.type === 'code' || t.type === 'excerpt') {
@@ -1046,6 +1108,11 @@ for (const [i, d] of docs.entries()) {
 }
 const [first] = docs;
 const multi = docs.length > 1;
+
+// Leave reports without static copies byte-identical.
+if (!hasStaticMatrix) {
+  fill(/  \/\* BEGIN: MATRIX PRINT \*\/[\s\S]*?\/\* END: MATRIX PRINT \*\/\r?\n/, '');
+}
 
 fill(/<html lang="[^"]*">/, `<html lang="${escapeHtml(first.lang)}">`);
 fill(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(first.meta.title)}</title>`);

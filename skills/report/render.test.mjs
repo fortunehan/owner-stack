@@ -717,6 +717,170 @@ test('a matrix block embeds its JSON for the explorer and keeps it inert', () =>
   assert.match(TEMPLATE, /@media print[\s\S]*\.matrix\s*\{\s*display:\s*none/);
 });
 
+const MATRIX_BLOCK = '```matrix\nm.json\n```\n';
+
+test('matrix static tables group plain string columns and escape all text except code spans', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.columns.push({ id: 'c', title: '<C>', group: 'iOS', note: 'Use `x` & y' });
+  Object.assign(data.ui, { staticTitle: 'Print <all>', libLabel: 'SDK', whyLabel: 'Reason' });
+  data.cells.a.s401[0].why = 'not inferred';
+  data.cells.a.s401.push({
+    kind: 'BSOI', text: 'Retry', lib: { text: '`<default>`' }, inferred: true, why: 'Missing & `x`',
+  });
+  const r = run(MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  assert.equal(r.status, 0, r.stderr);
+  const copy = r.html.match(/<\/noscript><\/div><details class="details"><summary>Print &lt;all&gt;<\/summary>([\s\S]*?)<\/details>/);
+  assert.ok(copy, 'collapsed copy missing below explorer');
+  const tables = [...copy[1].matchAll(/<table>(.*?)<\/table>/gs)].map(m => m[1]);
+  assert.equal(tables.length, 2);
+  assert.match(copy[1], /iOS.*<table>.*repo-a.*<\/table>.*Android.*<table>.*repo-b/s);
+  assert.match(tables[0], /<th>Status<\/th><th>repo-a<\/th><th>&lt;C&gt;<\/th>/);
+  assert.ok(tables[0].includes('<td>401</td><td><strong>CSL</strong>: Logs out on <code>401</code> &lt;/script&gt;&lt;b&gt;x&lt;/b&gt; $&amp; done<br><strong>BSOI</strong>: Retry <em>SDK: <code>&lt;default&gt;</code></em> <em>Reason: Missing &amp; <code>x</code></em></td><td>—</td>'));
+  assert.doesNotMatch(copy[1], /not inferred|<script|<b>/);
+  assert.match(copy[1], /&lt;C&gt;: Use <code>x<\/code> &amp; y/);
+  assert.match(tables[1], /<td>401<\/td><td>—<\/td><\/tr><tr><td>503<\/td><td>—<\/td>/);
+});
+
+test('matrix static false suppresses only that copy, leaving both explorers intact', () => {
+  const off = { ...JSON.parse(MATRIX_FIXTURE), static: false, ui: { staticTitle: 'Hidden title' } };
+  const r = run(MATRIX_BLOCK + '\n```matrix\noff.json\n```\n', {
+    files: { 'm.json': MATRIX_FIXTURE, 'off.json': JSON.stringify(off) },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.equal((a.match(/class="matrix"/g) || []).length, 2);
+  assert.equal((a.match(/<details class="details">/g) || []).length, 1);
+  assert.match(a, /<summary>Static tables<\/summary>/);
+  assert.doesNotMatch(a, /<summary>Hidden title/);
+});
+
+test('matrix language objects resolve exact, primary and first values for each Markdown language', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { en: 'Unauthorized', zh: '未授权' };
+  data.columns[0] = { id: 'a', title: { fr: 'Premier', de: 'Erste' }, short: { en: 'A', zh: '甲' },
+    group: { en: 'Phones', zh: '手机' }, note: { en: 'Note', zh: '备注' } };
+  data.kinds[0].label = { en: 'Client', zh: '客户端' };
+  data.cells.a.s401[0] = { kind: 'CSL', text: { en: 'Sign out', zh: '退出', 'zh-CN': '登出' },
+    lib: { text: { en: 'Retry', zh: '重试' } }, inferred: true, why: { en: 'Unknown', zh: '未知' } };
+  data.ui = { staticTitle: { en: 'Print', zh: '打印' }, libLabel: { zh: '库' }, whyLabel: { zh: '原因' },
+    noscript: { en: 'Offline', zh: '离线' }, rows: { zh: '状态' }, search: { en: 'Find', zh: '查找' } };
+  const r = run(MATRIX_BLOCK, {
+    files: { 'm.json': JSON.stringify(data), 'zh.md': ZH_MD + '\n' + MATRIX_BLOCK },
+    args: (input, output, dir) => [input, path.join(dir, 'zh.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const copies = [...r.html.matchAll(/<noscript>(.*?)<\/noscript><\/div><details class="details">(.*?)<\/details>/gs)];
+  assert.equal(copies.length, 2);
+  assert.match(copies[0][1], /Offline/);
+  assert.match(copies[0][2], /Print.*Phones.*Premier.*Unauthorized.*Client.*Sign out.*Retry.*Unknown.*Note/s);
+  assert.match(copies[1][1], /离线/);
+  assert.match(copies[1][2], /打印.*手机.*状态.*Premier.*未授权.*客户端.*登出.*库: 重试.*原因: 未知.*备注/s);
+  assert.doesNotMatch(copies[1][2], /Sign out|退出|\[object Object\]/);
+  const single = run('## 中文\n\n' + MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  assert.equal(single.status, 0, single.stderr);
+  assert.match(article(single.html), /<summary>打印<\/summary>.*登出/s);
+});
+
+test('a single matrix localizes explorer fields without translating ids or evidence', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.static = false;
+  data.columns[0].short = { en: 'A', zh: '甲' };
+  data.ui.search = { en: 'Find', zh: '查找' };
+  data.cells.a.s401[0].text = { en: 'Sign out', zh: '退出', 'zh-CN': '登出' };
+  data.cells.a.s401[0].lib = { text: { en: 'Retry', zh: '重试' } };
+  const render = () => run('## 中文\n\n' + MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  const r = render();
+  assert.equal(r.status, 0, r.stderr);
+  const local = JSON.parse(r.html.match(/class="matrix__data">(.*?)<\/script>/s)[1]);
+  assert.equal(local.columns[0].short, '甲');
+  assert.equal(local.ui.search, '查找');
+  assert.deepEqual(local.cells.a.s401[0], { ...data.cells.a.s401[0], text: '登出', lib: { text: '重试' } });
+  data.cells.a.s401[0].lib.text = { en: 'Retry', zh: 1 };
+  assert.match(render().stderr, /matrix.*lib/i);
+  data.cells.a.s401[0].text = {};
+  assert.match(render().stderr, /matrix.*has no "text"/i);
+});
+
+test('matrix translations reject malformed values with the field path before writing HTML', () => {
+  const cases = [
+    ['rows[0].label', {}, d => d.rows[0]],
+    ['columns[0].title', { en: 1 }, d => d.columns[0]],
+    ['columns[0].short', [], d => d.columns[0]],
+    ['columns[0].group', null, d => d.columns[0]],
+    ['columns[0].note', false, d => d.columns[0]],
+    ['kinds[0].label', {}, d => d.kinds[0]],
+    ['kinds[0].label', { en: 1 }, d => d.kinds[0]],
+    ['kinds[0].short', { en: 'A', zh: [] }, d => d.kinds[0]],
+    ['cells.a.s401[0].text', [1], d => d.cells.a.s401[0]],
+    ['cells.a.s401[0].lib.text', {}, d => (d.cells.a.s401[0].lib = {})],
+    ['cells.a.s401[0].why', { en: { x: 1 } }, d => d.cells.a.s401[0]],
+    ['ui.search', ['Search'], d => d.ui],
+    ['ui.staticTitle', { en: null }, d => d.ui],
+  ];
+  for (const [field, value, parent] of cases) {
+    const data = JSON.parse(MATRIX_FIXTURE);
+    parent(data)[field.split('.').at(-1)] = value;
+    const r = run(MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+    assert.notEqual(r.status, 0, field);
+    assert.ok(r.stderr.includes(`matrix m.json: ${field}`), r.stderr);
+    assert.ok(!fs.existsSync(r.output), field);
+  }
+});
+
+test('matrix translations match full and primary language tags case-insensitively', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { fr: 'First', ZH: 'Primary', 'zh-CN': 'Exact' };
+  data.columns[0].title = { fr: 'First', ZH: 'Primary' };
+  data.ui.staticTitle = { en: 'Print', 'zh-cn': '精确' };
+  for (const lang of ['zh-cn', 'zh-CN']) {
+    const r = run(MATRIX_BLOCK, {
+      frontmatter: `---\ntitle: Fixture\nlang: ${lang}\n---\n`,
+      files: { 'm.json': JSON.stringify(data) },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const local = JSON.parse(r.html.match(/class="matrix__data">(.*?)<\/script>/s)[1]);
+    assert.equal(local.rows[0].label, 'Exact');
+    assert.equal(local.columns[0].title, 'Primary');
+    assert.match(article(r.html), /<summary>精确<\/summary>.*<th>Primary<\/th>.*<td>Exact<\/td>/s);
+  }
+});
+
+test('matrix print styles let wide static tables wrap instead of clipping columns', () => {
+  const r = run(MATRIX_BLOCK, { files: { 'm.json': MATRIX_FIXTURE } });
+  assert.equal(r.status, 0, r.stderr);
+  const print = r.html.match(/@media print\s*\{(.*?)\n\}/s)[1];
+  assert.match(print, /\.table-wrap\s*\{[^}]*overflow:\s*visible/);
+  assert.match(print, /:is\(th, td\)\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(print, /td:first-child code\s*\{[^}]*white-space:\s*normal/);
+});
+
+test('each language pane embeds its own localized matrix from the same file', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { en: 'Unauthorized', zh: '未授权' };
+  data.cells.a.s503[0].text = { en: 'Offline', zh: '离线', 'zh-cn': '未联网' };
+  data.ui.search = { en: 'Find', zh: '查找' };
+  const r = run(MATRIX_BLOCK, {
+    files: { 'm.json': JSON.stringify(data), 'zh.md': ZH_MD + '\n' + MATRIX_BLOCK },
+    args: (input, output, dir) => [input, path.join(dir, 'zh.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const panes = article(r.html).split('<div class="lang-pane" data-lang="').slice(1);
+  assert.equal(panes.length, 2);
+  for (const [index, [lang, label, text, search]] of [
+    ['en', 'Unauthorized', 'Offline', 'Find'], ['zh-CN', '未授权', '未联网', '查找'],
+  ].entries()) {
+    assert.ok(panes[index].startsWith(`${lang}"`));
+    const scripts = [...panes[index].matchAll(/<div class="matrix" data-matrix><script type="application\/json" class="matrix__data">(.*?)<\/script>/gs)];
+    assert.equal(scripts.length, 1, lang);
+    assert.doesNotMatch(scripts[0][1], /</);
+    const expected = JSON.parse(MATRIX_FIXTURE);
+    expected.rows[0].label = label;
+    expected.cells.a.s503[0].text = text;
+    expected.ui.search = search;
+    assert.deepEqual(JSON.parse(scripts[0][1]), expected);
+  }
+});
+
 test('a matrix block with a missing file, bad JSON or an unknown kind fails with a message', () => {
   const missing = run('## A\n\n```matrix\nnope.json\n```\n');
   assert.notEqual(missing.status, 0);
