@@ -1142,6 +1142,10 @@ for (const [i, d] of docs.entries()) {
 const [first] = docs;
 const multi = docs.length > 1;
 
+// Leave reports without static copies byte-identical.
+if (!matrices.some(m => m.data.static !== false)) {
+  fill(/  \/\* BEGIN: MATRIX PRINT \*\/[\s\S]*?\/\* END: MATRIX PRINT \*\/\r?\n/, '');
+}
 // Keep unshared data inline and omit the shared lookup from standalone explorers.
 const sharedMatrices = matrices.filter(m => m.shared);
 fill(/\/\* MATRIX REF \*\//, sharedMatrices.length ? ' || document.getElementById(root.dataset.matrix)' : '');

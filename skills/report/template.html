@@ -1173,6 +1173,12 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
   .progress, .page-fade-top, .section-indicator, .skip-link, .toc-rail, .sidenote-rail,
   .codeblock__copy, .lightbox, .lang-switch { display: none !important; }
   .matrix { display: none; }
+  /* BEGIN: MATRIX PRINT */
+  .matrix + .details .table-wrap { overflow: visible; }
+  .matrix + .details :is(th, td) { min-width: 0; overflow-wrap: anywhere; padding-right: var(--s-2); }
+  .matrix + .details th:first-child { width: 7em; }
+  .matrix + .details td:first-child code { white-space: normal; overflow-wrap: anywhere; }
+  /* END: MATRIX PRINT */
   .layout { display: block !important; padding: 0 !important; }
   .article { max-width: 100% !important; }
   body { font-size: 11pt; line-height: 1.5; }

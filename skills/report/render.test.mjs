@@ -845,6 +845,15 @@ test('matrix translations match full and primary language tags case-insensitivel
   }
 });
 
+test('matrix print styles let wide static tables wrap instead of clipping columns', () => {
+  const r = run(MATRIX_BLOCK, { files: { 'm.json': MATRIX_FIXTURE } });
+  assert.equal(r.status, 0, r.stderr);
+  const print = r.html.match(/@media print\s*\{(.*?)\n\}/s)[1];
+  assert.match(print, /\.table-wrap\s*\{[^}]*overflow:\s*visible/);
+  assert.match(print, /:is\(th, td\)\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(print, /td:first-child code\s*\{[^}]*white-space:\s*normal/);
+});
+
 test('matrix references in separate panes share one inert data script per resolved file', () => {
   const r = run(MATRIX_BLOCK, {
     files: { 'm.json': MATRIX_FIXTURE, 'zh.md': ZH_MD + '\n```matrix\n./m.json\n```\n' },
