@@ -801,6 +801,50 @@ test('a single matrix localizes explorer fields without translating ids or evide
   assert.match(render().stderr, /matrix.*has no "text"/i);
 });
 
+test('matrix translations reject malformed values with the field path before writing HTML', () => {
+  const cases = [
+    ['rows[0].label', {}, d => d.rows[0]],
+    ['columns[0].title', { en: 1 }, d => d.columns[0]],
+    ['columns[0].short', [], d => d.columns[0]],
+    ['columns[0].group', null, d => d.columns[0]],
+    ['columns[0].note', false, d => d.columns[0]],
+    ['kinds[0].label', {}, d => d.kinds[0]],
+    ['kinds[0].label', { en: 1 }, d => d.kinds[0]],
+    ['kinds[0].short', { en: 'A', zh: [] }, d => d.kinds[0]],
+    ['cells.a.s401[0].text', [1], d => d.cells.a.s401[0]],
+    ['cells.a.s401[0].lib.text', {}, d => (d.cells.a.s401[0].lib = {})],
+    ['cells.a.s401[0].why', { en: { x: 1 } }, d => d.cells.a.s401[0]],
+    ['ui.search', ['Search'], d => d.ui],
+    ['ui.staticTitle', { en: null }, d => d.ui],
+  ];
+  for (const [field, value, parent] of cases) {
+    const data = JSON.parse(MATRIX_FIXTURE);
+    parent(data)[field.split('.').at(-1)] = value;
+    const r = run(MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+    assert.notEqual(r.status, 0, field);
+    assert.ok(r.stderr.includes(`matrix m.json: ${field}`), r.stderr);
+    assert.ok(!fs.existsSync(r.output), field);
+  }
+});
+
+test('matrix translations match full and primary language tags case-insensitively', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { fr: 'First', ZH: 'Primary', 'zh-CN': 'Exact' };
+  data.columns[0].title = { fr: 'First', ZH: 'Primary' };
+  data.ui.staticTitle = { en: 'Print', 'zh-cn': '精确' };
+  for (const lang of ['zh-cn', 'zh-CN']) {
+    const r = run(MATRIX_BLOCK, {
+      frontmatter: `---\ntitle: Fixture\nlang: ${lang}\n---\n`,
+      files: { 'm.json': JSON.stringify(data) },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const local = JSON.parse(r.html.match(/class="matrix__data">(.*?)<\/script>/s)[1]);
+    assert.equal(local.rows[0].label, 'Exact');
+    assert.equal(local.columns[0].title, 'Primary');
+    assert.match(article(r.html), /<summary>精确<\/summary>.*<th>Primary<\/th>.*<td>Exact<\/td>/s);
+  }
+});
+
 test('matrix references in separate panes share one inert data script per resolved file', () => {
   const r = run(MATRIX_BLOCK, {
     files: { 'm.json': MATRIX_FIXTURE, 'zh.md': ZH_MD + '\n```matrix\n./m.json\n```\n' },

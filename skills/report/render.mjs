@@ -457,31 +457,40 @@ function registerMatrix(ref) {
   try { data = JSON.parse(fs.readFileSync(file, 'utf8')); }
   catch (e) { throw new RenderError(`matrix ${rel}: invalid JSON (${e.message})`); }
   const need = (cond, msg) => { if (!cond) throw new RenderError(`matrix ${rel}: ${msg}`); };
-  const ids = (list, what) => {
+  const isText = value => typeof value === 'string' || (value && typeof value === 'object' && !Array.isArray(value)
+    && Object.keys(value).length > 0 && Object.values(value).every(v => typeof v === 'string'));
+  const checkText = (item, key, path) => {
+    need(isText(item?.[key]), `${path}.${key}: item has no "${key}" string or non-empty language map of strings`);
+  };
+  const ids = (list, what, required, optional = []) => {
     need(Array.isArray(list) && list.length, `"${what}" must be a non-empty array`);
     const seen = new Set();
-    for (const it of list) {
+    for (const [i, it] of list.entries()) {
       need(it && typeof it.id === 'string' && it.id, `every item in "${what}" needs an "id"`);
       need(!seen.has(it.id), `duplicate id "${it.id}" in "${what}"`);
       seen.add(it.id);
+      const path = `${what}[${i}]`;
+      checkText(it, required, path);
+      for (const key of optional) if (it[key] !== undefined) checkText(it, key, path);
     }
     return seen;
   };
-  const isText = value => typeof value === 'string' || (value && typeof value === 'object' && !Array.isArray(value)
-    && Object.keys(value).length > 0 && Object.values(value).every(v => typeof v === 'string'));
-  const rowIds = ids(data.rows, 'rows');
-  const colIds = ids(data.columns, 'columns');
-  const kindIds = ids(data.kinds, 'kinds');
+  const rowIds = ids(data.rows, 'rows', 'label');
+  const colIds = ids(data.columns, 'columns', 'title', ['short', 'group', 'note']);
+  const kindIds = ids(data.kinds, 'kinds', 'label', ['short']);
+  for (const key of Object.keys(data.ui ?? {})) checkText(data.ui, key, 'ui');
   need(data.cells && typeof data.cells === 'object', '"cells" must be an object');
   for (const [col, rows] of Object.entries(data.cells)) {
     need(colIds.has(col), `unknown column "${col}" in cells`);
     for (const [row, list] of Object.entries(rows)) {
       need(rowIds.has(row), `unknown row "${row}" in cells`);
       need(Array.isArray(list), `cells.${col}.${row} must be an array`);
-      for (const e of list) {
+      for (const [i, e] of list.entries()) {
+        const path = `cells.${col}.${row}[${i}]`;
         need(kindIds.has(e.kind), `unknown kind "${e.kind}" in cells.${col}.${row}`);
-        need(isText(e.text), `an entry in cells.${col}.${row} has no "text"`);
-        need(e.lib === undefined || (e.lib && isText(e.lib.text)), `entry lib in cells.${col}.${row} needs a "text"`);
+        checkText(e, 'text', path);
+        if (e.lib !== undefined) checkText(e.lib, 'text', `${path}.lib`);
+        if (e.why !== undefined) checkText(e, 'why', path);
         need(e.state === undefined || ['handled', 'partial', 'gap'].includes(e.state), `entry state in cells.${col}.${row} must be handled, partial or gap`);
       }
     }
@@ -493,13 +502,15 @@ function registerMatrix(ref) {
 
 // Also embedded in initMatrix. Only display fields are translatable, never ids or evidence.
 function localizeMatrix(data, lang) {
-  const primary = lang.split('-')[0];
+  const tag = lang.toLowerCase();
+  const primary = tag.split('-')[0];
   function translate(item, keys) {
     for (const key of keys) {
       const value = item[key];
       if (value && typeof value === 'object') {
-        item[key] = Object.hasOwn(value, lang) ? value[lang]
-          : Object.hasOwn(value, primary) ? value[primary] : Object.values(value)[0];
+        const tags = Object.keys(value);
+        const match = tags.find(t => t.toLowerCase() === tag) ?? tags.find(t => t.toLowerCase() === primary);
+        item[key] = value[match ?? tags[0]];
       }
     }
   }

@@ -85,7 +85,7 @@ lang: zh-CN            # 省略时：正文含汉字为 zh-CN，否则 en
   - 数据：`rows`、`columns`（可带 `group` 分组、`short` 短名和 `note` 说明）、`kinds`（可带 `short` 一个字母）、`cells`（列 id → 行 id → 条目数组）和可选的 `ui` 界面文案。文件缺失、JSON 无效或引用了未定义的 id 时渲染失败。
   - 条目：`kind`、`text`、`inferred`、`evidence`、`searched`。可选 `state`：`handled`、`partial`、`gap`，缺省时以 “—” 开头的算 `gap`。`lib`（`{text, evidence}`）写库的默认行为，和 repo 自己的行为分开显示；`inferred` 为 true 时可带 `why` 写推断原因。
   - 打印和无脚本阅读：交互表下方自动生成折叠的静态副本，每组一张表，每条一行，列说明放在表后。反引号里的文字显示为代码，其他 HTML 转义。`ui.staticTitle` 改折叠标题（默认 `Static tables`），`ui.libLabel` 和 `ui.whyLabel` 改库说明和推断原因的标签。打印时隐藏交互表、展开折叠块。已有手写 `:::details` 副本时，删掉手写副本或在 JSON 顶层设 `"static": false` 关闭自动副本，避免重复。
-  - 多语言：各份 Markdown 引用同一个 JSON 文件，页面只内嵌一次数据。行的 `label`、列的 `title` / `short` / `group` / `note`、类型的 `label` / `short`、条目的 `text` / `lib.text` / `why` 和 `ui` 各项可以混用字符串和语言对象（如 `{"en":"Retry","zh":"重试"}`）。每项按该份 Markdown 的语言先找完整标签（如 `zh-CN`），再找主语言（`zh`），都没有时取对象里的第一个值。id 和证据路径不翻译。
+  - 多语言：各份 Markdown 引用同一个 JSON 文件，页面只内嵌一次数据。行的 `label`、列的 `title` / `short` / `group` / `note`、类型的 `label` / `short`、条目的 `text` / `lib.text` / `why` 和 `ui` 各项可以混用字符串和语言对象（如 `{"en":"Retry","zh":"重试"}`）。语言对象不能为空，且每个值都必须是字符串；写错时渲染器会指出字段路径。每项按该份 Markdown 的语言先找完整标签（如 `zh-CN`），再找主语言（`zh`），标签比较不区分大小写，都没有时取对象里的第一个值。id 和证据路径不翻译。
 - 脚注：`[^名字]: 内容`，集中显示在文末，悬停可预览。
 - 定义列表：一行术语，下一行 `: 释义`。
 - 分隔线：单独一行 `---`。
