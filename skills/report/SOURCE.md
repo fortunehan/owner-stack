@@ -47,6 +47,6 @@
 - 新增 `<br>` 换行：只认字面的 `<br>`，其余原始 HTML 仍被转义。
 - 新增交互表 ```` ```matrix ````：内嵌 JSON，筛选、两种视图和证据展开由模板脚本完成。
 - 新增多语言版本：`render.mjs` 接受多份 Markdown，合成一个带右上角语言切换的 HTML，默认第一份，按 `?lang=` 切换；每种语言的源码分别嵌入，`extract.mjs` 用 `--lang=` 取回。
-- 新增 ```` ```excerpt [语言] ````：从 `--src-root` 或 frontmatter 的 `src_root` 按行摘录，校验路径和行号，按报告语言标注出处，保留摘录指令供再次渲染。
-- 新增多层 `:::include`，只允许根 Markdown 目录内无 frontmatter 的片段，拒绝循环和符号链接越界。嵌入的是展开后的 Markdown，`extract.mjs` 无需章节文件即可取回完整正文。
+- 新增 ```` ```excerpt [语言] ````：从 `--src-root` 或 frontmatter 的 `src_root` 按行摘录，校验路径和行号，按报告语言标注出处，保留摘录指令供再次渲染。摘录中的围栏按代码显示，末尾与手写围栏一样不带额外换行。
+- 新增多层 `:::include`，只允许根 Markdown 目录内无 frontmatter 的片段，拒绝循环、符号链接越界和片段内未闭合的围栏。片段与摘录源文件都忽略开头的 UTF-8 BOM。嵌入的是展开后的 Markdown，`extract.mjs` 无需章节文件即可取回完整正文。
 - 新增 `render.test.mjs` 覆盖以上各项，`examples/` 是图片内嵌样例。

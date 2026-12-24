@@ -136,7 +136,7 @@ function readBelow(root, base, ref, context) {
     if (output && input.dev === output.dev && input.ino === output.ino) {
       throw new RenderError(`${context}: output would overwrite a referenced file`);
     }
-    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(real));
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(fs.readFileSync(real));
     return { file, real, text };
   } catch (err) {
     if (err instanceof RenderError) throw err;
@@ -156,8 +156,8 @@ function expandIncludes(inputPath, body) {
   const root = path.dirname(inputPath);
   const active = new Set([fs.realpathSync(inputPath)]);
   const lines = [];
-  let fenced = false;
   function expand(file, text) {
+    let fenced = false;
     for (const line of linesWithEndings(text)) {
       const content = line.trimEnd();
       const include = !fenced && content.match(/^:::include\s+(.+)$/);
@@ -172,7 +172,7 @@ function expandIncludes(inputPath, body) {
       if (!/\.md$/i.test(ref)) throw new RenderError(`${context}: expected a .md file`);
       const part = readBelow(root, path.dirname(file), ref, context);
       if (active.has(part.real)) throw new RenderError(`${context}: include cycle`);
-      if (/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*\r?(?:\n|$)/.test(part.text)) {
+      if (/^---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*\r?(?:\n|$)/.test(part.text)) {
         throw new RenderError(`${context}: included files cannot have frontmatter`);
       }
       active.add(part.real);
@@ -180,6 +180,7 @@ function expandIncludes(inputPath, body) {
       expand(part.file, part.text.endsWith('\n') ? part.text : part.text + eol);
       active.delete(part.real);
     }
+    if (fenced && file !== inputPath) throw new RenderError(`${file}: unclosed code fence in included file`);
   }
   expand(inputPath, body);
   return { body: lines.join(''), origins };
@@ -189,6 +190,11 @@ const EXCERPT_LANGS = {
   '.swift': 'swift', '.kt': 'kt', '.java': 'java', '.m': 'objc', '.js': 'js', '.ts': 'ts',
   '.tsx': 'tsx', '.dart': 'dart', '.xml': 'xml', '.json': 'json', '.gradle': 'gradle', '.kts': 'kt',
 };
+
+function sourcePrefix(lang) {
+  if (/^zh-(?:TW$|HK$|Hant)/i.test(lang)) return '出處：';
+  return /^zh/i.test(lang) ? '出处：' : 'Source: ';
+}
 
 function excerptToken(doc, line, lang, buf, closed) {
   const ref = buf.join('\n').trim();
@@ -205,11 +211,11 @@ function excerptToken(doc, line, lang, buf, closed) {
   const { text } = readBelow(doc.srcRoot, doc.srcRoot, file, context);
   const lines = linesWithEndings(text);
   if (end > lines.length) fail(`end exceeds file length (${lines.length} lines)`);
-  const body = lines.slice(start - 1, end).join('');
-  if (body.includes('```')) fail('backtick fence inside excerpt');
+  // A handwritten fence excludes the line break immediately before its closing marker.
+  const body = lines.slice(start - 1, end).join('').replace(/\r?\n$/, '');
   return {
     type: 'excerpt', body,
-    caption: `${/^zh/i.test(doc.lang) ? '出处：' : 'Source:'} ${ref}`,
+    caption: sourcePrefix(doc.lang) + ref,
     filename: `${path.basename(file)}:${first}-${last}`,
     lang: lang.trim() || EXCERPT_LANGS[path.extname(file).toLowerCase()] || '',
   };
@@ -924,13 +930,17 @@ function usage() {
   console.error('Usage: node render.mjs [--src-root DIR] <input.md> [<input.md> ...] <output.html>');
 }
 
-const positional = process.argv.slice(2);
-const rootIndex = positional.indexOf('--src-root');
+const positional = [];
 let cliRoot;
-if (rootIndex !== -1) {
-  const [, dir] = positional.splice(rootIndex, 2);
-  if (!dir || positional.includes('--src-root')) { usage(); process.exit(1); }
-  cliRoot = path.resolve(dir);
+for (let i = 2; i < process.argv.length; i++) {
+  const arg = process.argv[i];
+  if (arg === '--src-root' || arg.startsWith('--src-root=')) {
+    const dir = arg === '--src-root' ? process.argv[++i] : arg.slice('--src-root='.length);
+    if (!dir || cliRoot) { usage(); process.exit(1); }
+    cliRoot = path.resolve(dir);
+  } else {
+    positional.push(arg);
+  }
 }
 if (positional.length < 2) { usage(); process.exit(1); }
 
