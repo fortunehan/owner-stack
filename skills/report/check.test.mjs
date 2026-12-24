@@ -170,3 +170,128 @@ test('checks visible text in the selected pane, including titles, link labels, a
   assert.doesNotMatch(result.stderr, /网址/);
   fails(run(files, '--no-cjk', 'fr', 'r.md'), /fr/);
 });
+
+for (const [kind, body, line] of [
+  ['image', '![plot](lost.svg)', 2],
+  ['matrix', '```matrix\nlost.json\n```', 3],
+  ['excerpt', '```excerpt\na.js:1-3\n```', 3],
+  ['include', ':::include lost.md', 2],
+]) {
+  test(`locates a failed ${kind} in a nested include`, () => {
+    const result = run({ ...assets,
+      'r.md': doc('en', '```md\n:::include example.md\n```\n:::include parts/one.md'),
+      'example.md': body, 'parts/one.md': ':::include two.md', 'parts/two.md': `## Part\n${body}`,
+    }, '--src-root', 'src', 'r.md');
+    fails(result, new RegExp(`parts/two.md:${line}:.*${kind}`));
+    assert.doesNotMatch(result.stderr, /title: Report|example.md/);
+  });
+}
+
+test('preserves the renderer error without guessing a title when no reference matches', () => {
+  const result = run({ 'r.md': doc('en', ':::include part.md'), 'part.md': '```js\nunclosed' }, 'r.md');
+  fails(result, /^error: .*part.md: unclosed code fence/);
+});
+
+test('the target uses its own source root instead of the main CLI root', () => {
+  passes(run({ ...assets, 'r.md': doc('en', excerpt + '[x](ref/other.html#target)'),
+    'ref/other.md': doc('en', '## Target\n' + excerpt.replace('a.js', 'b.js')).replace('---\n', '---\nsrc_root: s\n'),
+    'ref/s/b.js': 'only here',
+  }, '--src-root=src', '--link-target', 'ref/other.md', 'r.md'));
+});
+
+test('dates, suffixes and punctuated headings are not item numbers', () => {
+  passes(run({ 'en.md': doc('en', '### 2026.12.16 Incident\n### 1.2 Details\n#### 3) More\n#### 4. More\n#### 1.2x More'),
+    'zh.md': doc('zh', '### 2026年12月16日 事件\n### 1.2 细节') }, 'en.md', 'zh.md'));
+});
+
+test('compares single numbers followed by whitespace and identifies both actual headings', () => {
+  fails(run({ 'en.md': doc('en', '### 1 Intro'), 'zh.md': doc('zh', '### 2 介绍') }, 'en.md', 'zh.md'),
+    /zh.md.*2 介绍.*en.md.*1 Intro/);
+});
+
+test('a missing number is not attributed to the next matching heading', () => {
+  const result = run({ 'en.md': doc('en', '### 1.1 Intro\n### 1.2 Detail'),
+    'zh.md': doc('zh', '### 介绍\n### 1.2 细节') }, 'en.md', 'zh.md');
+  fails(result, /zh.md.*missing.*en.md.*1\.1 Intro/);
+  assert.doesNotMatch(result.stderr, /1\.2/);
+});
+
+test('all panes resolve relative links from the first Markdown directory', () => {
+  const files = { ...targets, 'main.md': '# Main', 'zh/main.md': '# 甲\n[x](ref/other.html?lang=zh#目标) [file](log.txt)', 'log.txt': 'ok' };
+  passes(run(files, ...targetArgs, 'zh/main.md'));
+  files['zh/main.md'] = '# 甲\n[x](ref/other.html?lang=zh#default)';
+  fails(run(files, ...targetArgs, 'zh/main.md'), /missing anchor.*other.zh.md/);
+});
+
+test('unknown language identifies detected tags and suggests frontmatter', () => {
+  fails(run({ 'en.md': '# Main\n中文', 'fr.md': doc('fr', 'Texte') }, '--no-cjk', 'en', 'en.md', 'fr.md'),
+    /en.md.*zh-CN/, /fr.md.*fr/, /frontmatter.*lang:/);
+});
+
+test('rejects repeated source roots before invoking the renderer', () => {
+  fails(run({ 'r.md': '# Report' }, '--src-root', 'a', '--src-root=b', 'r.md'), /--src-root.*once/);
+});
+
+test('--help describes the checker without an input', () => {
+  const result = run({}, '--help');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /Usage: node check.mjs.*--no-cjk.*--link-target/);
+});
+
+test('unequal section counts suppress comparisons of misaligned sections', () => {
+  const result = run({ 'en.md': doc('en', '## A\n### 1.1 Intro\n' + table + '## B'),
+    'zh.md': doc('zh', '## 乙\n### 2.1 细节') }, 'en.md', 'zh.md');
+  fails(result, /section count/);
+  assert.equal(result.stderr.trim().split('\n').length, 1);
+});
+
+function sandbox(t, renderer) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'checker-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const tmp = path.join(dir, 'tmp');
+  fs.mkdirSync(tmp);
+  const script = path.join(dir, 'check.mjs');
+  fs.copyFileSync(check, script);
+  fs.writeFileSync(path.join(dir, 'render.mjs'), renderer);
+  const body = '## Section\n' + code + matrix + excerpt;
+  for (const [name, text] of Object.entries({ ...assets, 'en.md': doc('en', body), 'zh.md': doc('zh', body) })) {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  }
+  return (...args) => {
+    const result = spawnSync(process.execPath, [script, ...args], { cwd: dir, encoding: 'utf8', timeout: 10000,
+      env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp } });
+    assert.ifError(result.error);
+    assert.deepEqual(fs.readdirSync(tmp), [], 'temporary output was not removed');
+    return result;
+  };
+}
+
+const realRender = `import ${JSON.stringify(new URL('./render.mjs', import.meta.url).href)};`;
+
+test('cleans temporary output on success and renderer failure', t => {
+  const invoke = sandbox(t, realRender);
+  passes(invoke('--src-root', 'src', 'en.md'));
+  fails(invoke('en.md'), /--src-root/);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  test(`cleans temporary output on ${signal} during rendering`, { skip: process.platform === 'win32' }, t => {
+    const invoke = sandbox(t, `import fs from 'node:fs';
+      fs.writeFileSync(process.argv.at(-1), 'partial output');
+      process.kill(process.ppid, '${signal}');
+      setTimeout(() => {}, 500);`);
+    const result = invoke('en.md');
+    assert.equal(result.status, 128 + os.constants.signals[signal]);
+  });
+}
+
+for (const name of ['article', 'toc-rail', 'lang-pane', 'codeblock', 'source', 'source-md', 'matrix', 'matrix__data']) {
+  test(`detects a renamed renderer marker: ${name}`, t => {
+    const attr = name === 'source-md' ? 'id' : 'class';
+    const invoke = sandbox(t, `${realRender}\nimport fs from 'node:fs';
+      const file = process.argv.at(-1);
+      fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replaceAll('${attr}="${name}"', '${attr}="renamed"'));`);
+    fails(invoke('--src-root', 'src', 'en.md', 'zh.md'), new RegExp(`renderer output changed: .*${name}`));
+  });
+}

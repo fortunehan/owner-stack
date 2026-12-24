@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -7,36 +8,84 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 
 const renderer = fileURLToPath(new URL('./render.mjs', import.meta.url));
-const usage = 'Usage: node check.mjs [--src-root DIR] [--no-cjk LANG] [--link-target other.md,other.zh.md] report.md [report.zh.md ...]';
+const usage = `Usage: node check.mjs [--src-root DIR] [--no-cjk LANG] [--link-target other.md,other.zh.md] report.md [report.zh.md ...]
+  --src-root DIR      Source root for excerpts in the main report only.
+  --no-cjk LANG       Check prose in this language for CJK characters.
+  --link-target FILES Check links to another report (comma-separated versions; repeatable).
+  --help              Show this help.`;
 
 function problem(message) {
   console.error(message);
   process.exitCode = 1;
 }
 
-function errorLocation(file, error) {
-  if (!fs.statSync(file, { throwIfNoEntry: false })?.isFile()) return file;
-  const lines = fs.readFileSync(file, 'utf8').split(/\r?\n/);
-  const ref = error.match(/(?:referenced as|image|excerpt|include) "([^"]+)"/)?.[1]
-    || error.match(/error: matrix (.+?): /)?.[1];
-  const line = ref ? lines.findIndex(s => s.includes(ref))
-    : lines.findIndex(s => /^(status|lang):/.test(s) && error.includes(s.split(':')[0]));
-  if (line >= 0) return `${file}:${line + 1}`;
-  const title = lines.find(s => /^(title:|# )/.test(s));
-  return title ? `${file}: ${title}` : file;
+function inside(base, file) {
+  const rel = path.relative(base, file);
+  return rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel);
 }
 
-function render(files, args, output) {
-  const result = spawnSync(process.execPath, [renderer, ...args, ...files, output], { encoding: 'utf8' });
-  if (result.error) throw result.error;
-  if (result.status === 0) return fs.readFileSync(output, 'utf8');
+function errorLocation(input, error) {
+  const kind = error.match(/: (image|matrix|excerpt|include)\b/)?.[1];
+  const ref = error.match(/(?:referenced as|image|excerpt|include) "([^"]+)"/)?.[1]
+    || error.match(/error: matrix (.+?): /)?.[1];
+  if (!ref && !error.includes('frontmatter "status"')) return;
+  const root = path.dirname(path.resolve(input));
+  const seen = new Set();
+
+  // Diagnostic lookup must stay within the same include boundary as the renderer.
+  function visit(file) {
+    if (!inside(root, file)) return;
+    const real = fs.realpathSync(file);
+    if (file !== input && !inside(fs.realpathSync(root), real)) return;
+    if (seen.has(real) || !fs.statSync(real).isFile()) return;
+    seen.add(real);
+    const lines = fs.readFileSync(real, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
+    let fence;
+    for (const [i, line] of lines.entries()) {
+      if (fence) {
+        if (/^```\s*$/.test(line)) fence = undefined;
+        else if (fence === kind && line.trim() === ref) return `${file}:${i + 1}`;
+        continue;
+      }
+      if (line.startsWith('```')) {
+        fence = line.slice(3).trim().split(/\s+/)[0] || 'code';
+        continue;
+      }
+      const include = line.trimEnd().match(/^:::include\s+(.+)$/)?.[1];
+      if (kind === 'include' && include === ref || kind === 'image' && line.includes(`](${ref})`) ||
+          !ref && /^status:/.test(line)) return `${file}:${i + 1}`;
+      if (include && !path.isAbsolute(include) && /\.md$/i.test(include)) {
+        const found = visit(path.join(path.dirname(file), include));
+        if (found) return found;
+      }
+    }
+  }
+  try { return visit(input); } catch { /* Keep the renderer's diagnostic if the input is unavailable. */ }
+}
+
+let activeRender, interrupted;
+function interrupt(signal) {
+  interrupted = signal;
+  activeRender?.kill(signal);
+}
+
+async function render(files, args, output) {
+  activeRender = spawn(process.execPath, [renderer, ...args, ...files, output], { stdio: ['ignore', 'ignore', 'pipe'] });
+  let stderr = '';
+  activeRender.stderr.setEncoding('utf8').on('data', text => { stderr += text; });
+  const [code, signal] = await once(activeRender, 'close');
+  activeRender = undefined;
+  if (interrupted) throw new Error(interrupted);
+  if (code === 0) return fs.readFileSync(output, 'utf8');
   // A combined render stops on the first error and may not name the input.
   if (files.length > 1) {
-    const individual = files.map(file => render([file], args, output));
-    if (individual.includes(null)) return null;
+    let failed = false;
+    for (const file of files) if (await render([file], args, output) === null) failed = true;
+    if (failed) return null;
   }
-  const error = result.stderr.trim().replace(/^.*: defaulted status=draft;.*\n/gm, '');
-  problem(`${files.map(file => errorLocation(file, error)).join(', ')}: ${error || result.signal}`);
+  const error = stderr.trim().replace(/^.*: defaulted status=draft;.*\n/gm, '') || `renderer exited: ${signal || code}`;
+  const location = files.length === 1 && errorLocation(files[0], error);
+  problem(location ? `${location}: ${error}` : error);
   return null;
 }
 
@@ -53,30 +102,48 @@ function attributeValues(html, name) {
   return [...html.matchAll(new RegExp(`<[^>]+\\s${name}="([^"]*)"`, 'g'))].map(m => decode(m[1]));
 }
 
+function required(value, marker) {
+  if (!value) throw new Error(`renderer output changed: missing or inconsistent ${marker}`);
+  return value;
+}
+
 function panes(html, count) {
   if (count === 1) return [html];
   const parts = html.split(/<div class="lang-pane" [^>]+>/).slice(1);
-  if (parts.length !== count) throw new Error('Cannot identify rendered language panes');
+  required(parts.length === count, '.lang-pane');
   return parts;
 }
 
-function readReport(files, args, output) {
-  const html = render(files, args, output);
+function validateBlocks(body) {
+  const count = pattern => (body.match(pattern) || []).length;
+  required(count(/<div class="codeblock">/g) === count(/<pre><code>/g), '.codeblock');
+  const matrices = count(/<script type="application\/json"/g);
+  required(count(/<div class="matrix" data-matrix>/g) === matrices, '.matrix');
+  required(count(/<script type="application\/json" class="matrix__data">/g) === matrices, '.matrix__data');
+}
+
+async function readReport(files, args, output) {
+  const html = await render(files, args, output);
   if (!html) return null;
   // Matrix JSON and embedded Markdown escape '<', so only renderer tags can match.
   const page = html.replace(/<script>[\s\S]*?<\/script>|<!--[\s\S]*?-->/g, '');
-  const article = page.match(/<article class="article">([\s\S]*?)<\/article>/)[1];
+  const article = required(page.match(/<article class="article">([\s\S]*?)<\/article>/)?.[1], '.article');
   const articles = panes(article, files.length);
-  const tocs = panes(page.match(/<nav class="toc-rail"[^>]*>([\s\S]*?)<\/nav>/)[1], files.length);
+  const toc = required(page.match(/<nav class="toc-rail"[^>]*>([\s\S]*?)<\/nav>/)?.[1], '.toc-rail');
+  const tocs = panes(toc, files.length);
   const shared = attributeValues(page.replace(article, ''), 'id');
-  const sources = [...page.matchAll(/<textarea id="source-md[^"]*"([^>]*)>([\s\S]*?)<\/textarea>/g)];
+  const sources = [...page.matchAll(/<textarea id="source-md(?:-[^"]+)?"([^>]*)>([\s\S]*?)<\/textarea>/g)];
+  required(sources.length === files.length && page.includes('<textarea id="source-md"'), '#source-md');
   return files.map((file, i) => {
     const [, attrs, source] = sources[i];
-    const lang = decode((attrs.match(/data-lang="([^"]+)"/) || page.match(/<html lang="([^"]+)"/))[1]);
+    const lang = files.length > 1 ? attrs.match(/data-lang="([^"]+)"/) : page.match(/<html lang="([^"]+)"/);
     const body = articles[i];
+    const heading = required(body.match(/<h1>([\s\S]*?)<\/h1>/), 'h1');
+    validateBlocks(body);
     const ids = new Set([...shared, ...attributeValues(body, 'id')]);
     const links = attributeValues(tocs[i], 'href').map(href => ({ href, title: 'ToC' }));
-    return { file, lang, body, ids, links, source: decode(source), sections: [] };
+    return { file, lang: decode(required(lang, 'language tag')[1]), title: plain(heading[1]), body, ids, links,
+      source: decode(source), sections: [] };
   });
 }
 
@@ -90,7 +157,7 @@ function checkLink(doc, { href, title }, docs, targets) {
   if (/^(?:https?:|mailto:)/i.test(href)) return;
   const fail = message => problem(`${doc.file}: ${title}: ${href}: ${message}`);
   try {
-    const url = new URL(href, pathToFileURL(path.resolve(doc.file)));
+    const url = new URL(href, pathToFileURL(path.resolve(docs[0].file)));
     const file = fileURLToPath(url);
     const local = /^[?#]/.test(href);
     const group = local ? docs : targets.get(file);
@@ -143,7 +210,7 @@ function section(title) {
 function inspect(doc, noCjk) {
   // A handwritten [SOURCE] caption can look like an excerpt; require its expanded directive too.
   const refs = [...doc.source.matchAll(/```[ \t]*excerpt\b[^\n]*\n[ >\t]*(.+:\d+-\d+)[ \t\r]*$/gm)].map(m => m[1].trim());
-  let title = plain(doc.body.match(/<h1>([\s\S]*?)<\/h1>/)[1]);
+  let title = doc.title;
   let current = section(title);
   doc.sections.push(current);
   for (let chunk of doc.body.split(/(?=<h[234][ >])/)) {
@@ -154,7 +221,8 @@ function inspect(doc, noCjk) {
         current = section(title);
         doc.sections.push(current);
       } else if (heading[1] !== '2') {
-        const number = title.match(/^\s*(\d+(?:\.\d+)+|\d+(?=[.、)]))/);
+        // Dotted calendar dates also have whitespace after their last digit.
+        const number = title.match(/^(?!\d{4}\.\d{1,2}\.\d{1,2}\s)(\d+(?:\.\d+)*)\s/);
         if (number) current.numbers.push({ value: '#'.repeat(+heading[1]) + ' ' + number[1], title });
       }
     }
@@ -163,10 +231,11 @@ function inspect(doc, noCjk) {
     counts.table += (chunk.match(/<table>/g) || []).length;
     counts.image += (chunk.match(/<img /g) || []).length;
     counts.matrix += (chunk.match(/<div class="matrix" /g) || []).length;
-    chunk = chunk.replace(/(?:<p class="source">(?:Source: |出处：|出處：)([^<]+)<\/p>)?<div class="codeblock">[\s\S]*?<\/pre><\/div>/g,
+    chunk = chunk.replace(/(?:<p [^>]*>(?:Source: |出处：|出處：)([^<]+)<\/p>)?<div class="codeblock">[\s\S]*?<\/pre><\/div>/g,
       (block, ref) => {
         const index = ref ? refs.indexOf(decode(ref)) : -1;
         if (index !== -1) {
+          required(block.startsWith('<p class="source">'), '.source');
           refs.splice(index, 1);
           counts.excerpt++;
           return '';
@@ -182,20 +251,26 @@ function compare(base, doc) {
   const a = base.sections, b = doc.sections;
   if (a.length !== b.length) {
     const first = Math.min(a.length, b.length);
-    const location = b[first] ? b[first].title : `missing section ${first} (${base.file}: ${a[first].title})`;
-    problem(`${doc.file}: ${location}: section count ${b.length - 1}, expected ${a.length - 1} (${base.file})`);
+    const location = b[first] ? b[first].title : doc.title;
+    return problem(`${doc.file}: ${location}: section count ${b.length - 1}, expected ${a.length - 1} (${base.file})`);
   }
   const reported = new Set();
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
+  for (let i = 0; i < a.length; i++) {
     const expected = a[i], actual = b[i];
-    const report = (kind, title, got, want) => {
+    const report = (kind, title, got, want, reference = expected.title) => {
       if (reported.has(kind)) return;
       reported.add(kind);
-      problem(`${doc.file}: ${title}: ${kind} ${got}, expected ${want} (${base.file}: ${expected.title})`);
+      problem(`${doc.file}: ${title}: ${kind} ${got}, expected ${want} (${base.file}: ${reference})`);
     };
     for (let j = 0; j < Math.max(expected.numbers.length, actual.numbers.length); j++) {
       const x = expected.numbers[j], y = actual.numbers[j];
-      if (x?.value !== y?.value) report('number', y?.title || actual.title, y?.value || 'missing', x?.value || 'none');
+      if (x?.value === y?.value) continue;
+      const delta = actual.numbers.length - expected.numbers.length;
+      const missing = !y || (delta < 0 && expected.numbers[j - delta]?.value === y.value);
+      const extra = !x || (delta > 0 && actual.numbers[j + delta]?.value === x.value);
+      report('number', missing ? actual.title : y.title, missing ? 'missing' : y.value,
+        extra ? 'none' : x.value, extra ? expected.title : x.title);
+      break;
     }
     for (const [kind, count] of Object.entries(actual.counts)) {
       if (count !== expected.counts[kind]) report(`${kind} count`, actual.title, count, expected.counts[kind]);
@@ -203,26 +278,32 @@ function compare(base, doc) {
   }
 }
 
-function main(dir) {
+async function main(dir) {
   const { values, positionals: files } = parseArgs({ allowPositionals: true, options: {
+    help: { type: 'boolean' },
     'src-root': { type: 'string', multiple: true },
     'no-cjk': { type: 'string' },
     'link-target': { type: 'string', multiple: true },
   } });
+  if (values.help) return console.log(usage);
+  if (values['src-root']?.length > 1) throw new Error('Specify --src-root only once');
   if (!files.length) throw new Error(usage);
   const args = (values['src-root'] || []).map(root => `--src-root=${root}`);
   const output = path.join(dir, 'report.html');
-  const docs = readReport(files, args, output);
+  const docs = await readReport(files, args, output);
   if (!docs) return;
   const targets = new Map();
   for (const spec of values['link-target'] || []) {
     const paths = spec.split(',');
-    const target = readReport(paths, args, output);
+    const target = await readReport(paths, [], output);
     if (target) targets.set(path.resolve(paths[0]).replace(/\.md$/i, '.html'), target);
   }
   const tag = values['no-cjk'];
   const selected = tag && language(docs, tag);
-  if (tag !== undefined && !selected) problem(`${files.join(', ')}: unknown language --no-cjk ${tag}`);
+  if (tag !== undefined && !selected) {
+    const detected = docs.map(d => `${d.file}: ${d.lang}`).join(', ');
+    problem(`unknown language --no-cjk ${tag}; detected ${detected}. Set frontmatter lang: ${tag} in the intended version.`);
+  }
   for (const doc of docs) {
     inspect(doc, selected === doc);
     for (const link of doc.links) checkLink(doc, link, docs, targets);
@@ -231,11 +312,14 @@ function main(dir) {
   if (!process.exitCode) console.log(`OK: ${docs.map(d => d.lang).join(', ')}; ${docs[0].sections.length - 1} sections; ${targets.size} link targets`);
 }
 
+process.on('SIGINT', interrupt);
+process.on('SIGTERM', interrupt);
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'report-check-'));
 try {
-  main(dir);
+  await main(dir);
 } catch (error) {
-  problem(error.message);
+  if (!interrupted) problem(error.message);
 } finally {
   fs.rmSync(dir, { recursive: true, force: true });
+  if (interrupted) process.exitCode = 128 + os.constants.signals[interrupted];
 }
