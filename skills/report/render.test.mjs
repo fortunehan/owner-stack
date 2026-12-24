@@ -402,6 +402,251 @@ test('highlighted code shows exactly the source text', () => {
   assert.doesNotMatch(article(r.html), /class=class|&amp;#39;|"tk-[a-z]+">"/);
 });
 
+// ---------- excerpts and includes ----------
+
+const SRC_META = '---\ntitle: Fixture\nstatus: draft\nsrc_root: src\n---\n';
+const excerpt = (ref, lang = '') => '```excerpt' + (lang && ' ' + lang) + '\n' + ref + '\n```\n';
+
+function extractSource(r) {
+  const back = path.join(r.dir, 'back.md');
+  const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, back], { encoding: 'utf8' });
+  assert.equal(x.status, 0, x.stderr);
+  return fs.readFileSync(back, 'utf8');
+}
+
+test('excerpt preserves source line endings, whitespace and literals, and extracts as written', () => {
+  const body = excerpt('repo/A & B.swift:2-4').replaceAll('\n', '\r\n');
+  const code = '\tlet s = "</code>&"  \r\n\r\n  // $&  ';
+  const r = run(body, {
+    mdName: 'docs/report.md', frontmatter: SRC_META,
+    files: { 'docs/src/repo/A & B.swift': 'before\n' + code + '\nafter' },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /<p class="source">Source: repo\/A &amp; B.swift:2-4<\/p><div class="codeblock">/);
+  assert.match(r.html, /class="codeblock__path">A &amp; B.swift:2-4<\/span>/);
+  assert.match(r.html, /class="tk-kw">let<\/span>/);
+  assert.deepEqual(codeTexts(r.html), [code]);
+  assert.equal(extractSource(r), SRC_META + body);
+});
+
+test('excerpt highlighting never splits a CRLF across HTML tags', () => {
+  const code = '// comment\r\nreturn 1;';
+  const r = run(excerpt('a.ts:1-2'), { frontmatter: SRC_META, files: { 'src/a.ts': code + '\r\n' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html.replace(/\r\n?/g, '\n')), ['// comment\nreturn 1;']);
+  assert.deepEqual(codeTexts(r.html), [code]);
+});
+
+test('excerpt treats backtick fences in Dart documentation as literal code', () => {
+  const code = '  /// ```json\n  /// {"error": "<missing>"}\n  /// ```';
+  const block = excerpt('interceptor.dart:2-4');
+  const r = run(block, { frontmatter: SRC_META, files: { 'src/interceptor.dart': 'before\n' + code + '\nafter' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), [code]);
+  assert.equal(extractSource(r), SRC_META + block);
+});
+
+test('excerpt generates the same code block HTML as a handwritten fence, including a final blank line', () => {
+  const code = '  let x = 1\n  // keep spaces  \n\n';
+  const r = run(excerpt('a.swift:1-3') + '```swift a.swift:1-3\n' + code + '```\n', {
+    frontmatter: SRC_META, files: { 'src/a.swift': code },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const blocks = r.html.match(/<div class="codeblock">[\s\S]*?<\/pre><\/div>/g);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0], blocks[1]);
+});
+
+test('excerpt strips the UTF-8 BOM at the start of a source file only', () => {
+  const r = run(excerpt('a.js:1-2'), { frontmatter: SRC_META, files: { 'src/a.js': '\uFEFFone\n\uFEFFtwo' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['one\n\uFEFFtwo']);
+});
+
+test('excerpt infers the language by extension, allows overrides and leaves unknown types plain', () => {
+  const types = { swift: 'swift', kt: 'kt', java: 'java', m: 'objc', js: 'js', ts: 'ts', tsx: 'tsx',
+    dart: 'dart', xml: 'xml', json: 'json', gradle: 'gradle', kts: 'kt' };
+  const files = { 'src/foo.txt': 'const 42', 'src/foo.JS': 'const 42' };
+  let body = '';
+  for (const ext of Object.keys(types)) {
+    files['src/foo.' + ext] = 'return 42';
+    body += excerpt(`foo.${ext}:1-1`);
+  }
+  const r = run(body + excerpt('foo.JS:1-1', 'ts') + excerpt('foo.txt:1-1'), { files, frontmatter: SRC_META });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...r.html.matchAll(/class="codeblock__lang">([^<]+)/g)].map(m => m[1]), [...Object.values(types), 'ts']);
+  assert.match(r.html, /<pre><code>const 42<\/code><\/pre>/);
+});
+
+test('excerpt CLI root resolves from cwd and overrides each language root; captions follow the document', () => {
+  const body = excerpt('a.kt:1-1');
+  const r = run(body, {
+    frontmatter: SRC_META,
+    files: { 'src/a.kt': 'wrong', 'snapshot/a.kt': 'right', 'zh.md': '# 标题\n' + body,
+      'fr.md': '---\ntitle: Test\nlang: fr\n---\n' + body },
+    args: (input, output, dir) => ['--src-root', path.relative(os.tmpdir(), path.join(dir, 'snapshot')),
+      input, path.join(dir, 'zh.md'), path.join(dir, 'fr.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['right', 'right', 'right']);
+  assert.deepEqual([...r.html.matchAll(/<p class="source">([^<]+)/g)].map(m => m[1]),
+    ['Source: a.kt:1-1', '出处：a.kt:1-1', 'Source: a.kt:1-1']);
+});
+
+test('excerpt captions use traditional Chinese for Taiwan, Hong Kong and Hant tags', () => {
+  const langs = ['zh', 'zh-Hans', 'zh-TW', 'zh-HK', 'zh-Hant', 'zh-Hant-MO'];
+  const r = run(excerpt('a.js:1-1'), {
+    frontmatter: SRC_META.replace('title:', 'lang: zh\ntitle:'),
+    files: { 'src/a.js': 'x', ...Object.fromEntries(langs.slice(1).map(lang =>
+      [`${lang}.md`, SRC_META.replace('title:', `lang: ${lang}\ntitle:`) + excerpt('a.js:1-1')])) },
+    args: (input, output, dir) => [input, ...langs.slice(1).map(lang => path.join(dir, `${lang}.md`)), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...r.html.matchAll(/<p class="source">([^<]+)/g)].map(m => m[1]),
+    ['出处', '出处', '出處', '出處', '出處', '出處'].map(label => `${label}：a.js:1-1`));
+});
+
+test('excerpt accepts --src-root=DIR', () => {
+  const r = run(excerpt('a.js:1-1'), {
+    files: { 'src/a.js': 'ok' },
+    args: (input, output, dir) => [input, output, `--src-root=${path.join(dir, 'src')}`],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['ok']);
+});
+
+test('excerpt accepts a symlink as the source root', () => {
+  const r = run(excerpt('a.js:1-1'), {
+    files: { 'snapshot/a.js': 'ok' },
+    args: (input, output, dir) => {
+      const link = path.join(fs.realpathSync(dir), 'src');
+      fs.symlinkSync(path.join(dir, 'snapshot'), link, 'dir');
+      return ['--src-root', link, input, output];
+    },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['ok']);
+});
+
+function failsWithoutOutput(r, file, ref, reason) {
+  assert.notEqual(r.status, 0);
+  assert.ok(r.stderr.includes(file), r.stderr);
+  assert.ok(r.stderr.includes(ref), r.stderr);
+  assert.match(r.stderr, reason);
+  assert.ok(!fs.existsSync(r.output));
+}
+
+for (const [ref, reason] of [
+  ['missing.js:1-1', /not found|ENOENT/i], ['a.js:0-1', /start/i], ['a.js:2-1', /start/i],
+  ['a.js:2-3', /2 lines/i], ['empty:1-1', /0 lines/i],
+  ['a.js:2', /path:start-end/i], ['a.js:2-2\nextra', /one line/i], ['../outside:1-1', /outside/i],
+]) {
+  test(`excerpt rejects ${JSON.stringify(ref)} without writing HTML`, () => {
+    const r = run(excerpt(ref), { frontmatter: SRC_META, files: { 'src/a.js': '  ```js\nend\n', 'src/empty': '', outside: 'x' } });
+    failsWithoutOutput(r, 'report.md', ref, reason);
+  });
+}
+
+test('excerpt needs an explicit source root', () => {
+  const r = run(excerpt('a.js:1-1'), { files: { 'a.js': 'x' } });
+  failsWithoutOutput(r, 'report.md', 'a.js:1-1', /--src-root/);
+});
+
+test('include expands nested paths before heading and excerpt parsing; extraction needs no fragments', () => {
+  const block = excerpt('a.js:1-2');
+  const literal = '```md\n:::include missing.md\n```\n';
+  const r = run('## Start\r\n:::include parts/one.md\r\n:::include parts/one.md\r\n' + literal, {
+    frontmatter: SRC_META,
+    files: { 'parts/one.md': '### Intro\n:::include more/two.md', 'parts/more/two.md': block,
+      'src/a.js': '  const x = 1;\n:::include literal.md' },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['start', 'intro', 'intro-2']);
+  assert.match(article(r.html), /<h3 id="intro-2">Intro/);
+  assert.equal(extractSource(r), SRC_META + '## Start\r\n' + ('### Intro\n' + block).repeat(2) + literal);
+  assert.deepEqual(codeTexts(r.html), ['  const x = 1;\n:::include literal.md', '  const x = 1;\n:::include literal.md', ':::include missing.md']);
+});
+
+test('include strips a UTF-8 BOM before parsing and embedding the first heading', () => {
+  const r = run('Intro\n:::include part.md\n', { files: { 'part.md': '\uFEFF## Section\n' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['section']);
+  assert.equal(embeddedSource(r.html), FRONTMATTER + 'Intro\n## Section\n');
+});
+
+test('include keeps a fragment without a final newline separate from the next parent line', () => {
+  const r = run(':::include part.md\r\n## Next\n', { files: { 'part.md': 'last' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['next']);
+  assert.equal(embeddedSource(r.html), FRONTMATTER + 'last\r\n## Next\n');
+});
+
+test('include rejects an unclosed fence in a nested fragment before it consumes the parent', () => {
+  const r = run(':::include part.md\nafter\n:::include next.md\n', {
+    files: { 'part.md': ':::include inner.md\n', 'inner.md': '```js\ncode\n', 'next.md': '## Next\n' },
+  });
+  failsWithoutOutput(r, 'inner.md', 'fence', /unclosed/i);
+});
+
+const badExcerpt = excerpt('bad.kt:1-3');
+for (const [name, root, part] of [
+  ['details', ':::details D\n:::include part.md\n:::\n', badExcerpt],
+  ['LEGEND', '## Intro\n\n:::include part.md\n', '> [LEGEND]\n' + badExcerpt.replace(/^(.+)/gm, '> $1')],
+  ['list', '## Intro\n\n:::include part.md\n', '- item\n' + badExcerpt.replace(/^(.+)/gm, '  $1')],
+  ['leading title', '# Title\r\n\r\n:::include part.md\n', badExcerpt],
+]) {
+  test(`include attributes an excerpt error to the right file after the ${name} offset`, () => {
+    const r = run(root, { frontmatter: name === 'leading title' ? '' : FRONTMATTER, files: { 'part.md': part } });
+    failsWithoutOutput(r, 'part.md', 'bad.kt:1-3', /--src-root/);
+  });
+}
+
+test('include errors identify the fragment containing a bad excerpt', () => {
+  const r = run('# Title\n:::include part.md\n', {
+    frontmatter: '', files: { 'part.md': ':::details Example\n' + excerpt('bad.kt:1-3') + ':::\n' },
+  });
+  failsWithoutOutput(r, 'part.md', 'bad.kt:1-3', /--src-root/);
+});
+
+for (const [ref, files, reason] of [
+  ['missing.md', {}, /not found|ENOENT/i],
+  ['part.txt', { 'doc/part.txt': '## Section' }, /\.md file/i],
+  ['part.md', { 'doc/part.md': '---\r\ntitle: Part\r\n---\r\n## Heading' }, /frontmatter/i],
+  ['report.md', {}, /cycle|circular/i],
+  ['part.md', { 'doc/part.md': ':::include report.md' }, /cycle|circular/i],
+  ['../doc-other/out.md', { 'doc-other/out.md': '## Not allowed' }, /outside/i],
+]) {
+  test(`include rejects ${ref} (${reason})`, () => {
+    const r = run(`:::include ${ref}\n`, { mdName: 'doc/report.md', files });
+    failsWithoutOutput(r, 'report.md', ref, reason);
+  });
+}
+
+for (const kind of ['excerpt', 'include']) {
+  test(`${kind} refuses to overwrite a referenced file with the output`, () => {
+    const body = kind === 'excerpt' ? excerpt('a.md:1-1') : ':::include src/a.md\n';
+    const r = run(body, {
+      frontmatter: SRC_META, files: { 'src/a.md': 'original' },
+      args: (input, output, dir) => [input, path.join(dir, 'src/a.md')],
+    });
+    failsWithoutOutput(r, 'report.md', 'a.md', /output/i);
+    assert.equal(fs.readFileSync(path.join(r.dir, 'src/a.md'), 'utf8'), 'original');
+  });
+
+  test(`${kind} rejects a symlink pointing outside its root`, () => {
+    const body = kind === 'excerpt' ? excerpt('link.md:1-1') : ':::include link.md\n';
+    const r = run(body, {
+      mdName: 'doc/report.md', frontmatter: SRC_META, files: { 'outside.md': 'secret', 'doc/src/a': '' },
+      args: (input, output, dir) => {
+        const link = kind === 'excerpt' ? 'doc/src/link.md' : 'doc/link.md';
+        fs.symlinkSync(path.join(dir, 'outside.md'), path.join(dir, link));
+        return [input, output];
+      },
+    });
+    failsWithoutOutput(r, 'report.md', 'link.md', /outside/i);
+  });
+}
+
 // ---------- legend callout ----------
 
 test('[LEGEND] renders its body as blocks in a quiet legend with no label', () => {
