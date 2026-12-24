@@ -32,6 +32,24 @@ node <本技能目录>/render.mjs <report.md> <report.zh.md> <report.html>
 - 默认显示第一份。右上角的切换控件跳到 `?lang=<语言>`，整页重新加载；`?lang=zh` 这种只写主语言代码的写法也认。报告之间互链时，在链接后加 `?lang=` 就能直接打开对应语言。
 - 每种语言有自己的标题、目录和脚注；只给一份 Markdown 时没有切换控件，页面与以前相同。
 
+## 检查
+
+交付前把同一份报告的各语言版本按渲染时的顺序交给 `check.mjs`，不写输出路径：
+
+```bash
+node <本技能目录>/check.mjs report.md
+node <本技能目录>/check.mjs --src-root ../src --no-cjk en --link-target other.md,other.zh.md report.md report.zh.md
+```
+
+脚本用 `render.mjs` 渲染到临时目录，结束后删除临时文件，不改原稿和已有的 HTML，不开浏览器。
+`--src-root` 只能写一次，只用于主报告；`--link-target` 指定的报告用各自 frontmatter 的 `src_root`。用 `--help` 查看参数。
+成功时打印一行摘要，退出码为 0；失败时逐条列出文件、行号或标题和原因，退出码为 1。渲染失败时先修复渲染器指出的问题，再跑其余检查。
+
+- 链接：目录和正文里的 `#锚点` 必须在当前语言有目标。各语言版本的相对链接都按第一份 Markdown 所在目录解析，只查文件是否存在（`other.html` 也接受对应的 `other.md`），不访问外部链接。
+- 跨报告锚点：用 `--link-target other.md,other.zh.md` 指定 `other.html` 的源文件，路径相对当前工作目录，用英文逗号分隔。第一份的文件名把 `.md` 换成 `.html` 就是链接目标；`other.html#x` 查第一份，`other.html?lang=zh#x` 查中文版，找不到指定语言也报错。多份目标报告可重复写 `--link-target`。要检查反向链接，交换两份报告再跑一次。
+- 多语言：以第一份为准，比 `##` 章节数，不比章名和章号。章数不同时只报章数差异；相同时按章比较 `###`、`####` 的编号序列，以及表格、手写代码块、摘录、图片和交互表各自的数量。编号只认标题开头后接空白的数字或点分数字（如 `2`、`2.1`、`2.1.3`），跳过 `2026.12.16` 这类日期。章前内容单独比较，自动生成的静态表和手写表都计数。每类差异报第一处。
+- 文字：`--no-cjk en` 检查英文版的标题、正文、图片说明和交互表文案里是否混入汉字、假名或韩文。跳过代码块、行内代码、摘录和网址，链接文字仍检查。在根文件明写 `lang: en`，避免正文里的汉字让渲染器把英文版判成中文。
+
 ## 标题与元数据
 
 frontmatter 可以省略。
@@ -145,6 +163,7 @@ node <本技能目录>/extract.mjs <report.html> [report.md] [--lang=<语言>] [
 ## 文件
 
 - `render.mjs`：渲染器。
+- `check.mjs`：静态检查报告及其语言版本。
 - `template.html`：页面模板，渲染器替换其中的占位块。
 - `extract.mjs`：从 HTML 取回 Markdown。
 - `*.test.mjs`：测试，运行 `node --test <本技能目录>/*.test.mjs`。
