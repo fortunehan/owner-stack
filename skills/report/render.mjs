@@ -3,7 +3,7 @@
  * render.mjs — convert a Markdown report into a designed HTML report.
  *
  * Usage:
- *   node render.mjs <input.md> [<input.md> ...] <output.html>
+ *   node render.mjs [--src-root DIR] <input.md> [<input.md> ...] <output.html>
  *
  * Several inputs are language versions of one report: the page shows the
  * first by default and switches with ?lang= from a control at the top right.
@@ -27,6 +27,8 @@
  *   - ordered + unordered lists, nested by indentation, with continuation paragraphs
  *   - tables (pipe syntax, header + separator + rows; align via : in separator)
  *   - fenced code blocks ```lang [path/to/file]
+ *   - ```excerpt [lang] with a path:start-end line relative to --src-root or src_root
+ *   - :::include relative/path.md on its own line
  *   - blockquotes; with leading [TAG] turns into a callout:
  *       quiet typographic: NOTE, INSIGHT, CAUTION, ASIDE
  *       LEGEND: a quiet, smaller block (paragraphs, lists) for how-to-read notes
@@ -108,14 +110,117 @@ function parseFrontmatter(text) {
   return { meta, body: m[2] };
 }
 
+// ---------- local Markdown and source references ----------
+
+class RenderError extends Error {}
+
+const FENCE_OPEN = /^```\s*(\S*)\s*(.*)$/;
+const FENCE_CLOSE = /^```\s*$/;
+
+function readBelow(root, base, ref, context) {
+  function check(dir, file) {
+    const rel = path.relative(dir, file);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) {
+      throw new RenderError(`${context}: path outside ${root}`);
+    }
+  }
+  if (path.isAbsolute(ref)) throw new RenderError(`${context}: expected a relative path`);
+  const file = path.resolve(base, ref);
+  check(root, file);
+  try {
+    const real = fs.realpathSync(file);
+    check(fs.realpathSync(root), real);
+    const input = fs.statSync(real);
+    if (!input.isFile()) throw new RenderError(`${context}: not a file`);
+    const output = fs.statSync(outputPath, { throwIfNoEntry: false });
+    if (output && input.dev === output.dev && input.ino === output.ino) {
+      throw new RenderError(`${context}: output would overwrite a referenced file`);
+    }
+    const text = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(fs.readFileSync(real));
+    return { file, real, text };
+  } catch (err) {
+    if (err instanceof RenderError) throw err;
+    throw new RenderError(`${context}: ${err.message}`);
+  }
+}
+
+// Keep each terminator with its line, without counting a final newline as an extra line.
+function linesWithEndings(text) {
+  return text ? text.split(/(?<=\n)/) : [];
+}
+
+// Keep the originating file for diagnostics, but embed one continuous Markdown document.
+function expandIncludes(inputPath, body) {
+  const origins = [];
+  if (!body.includes(':::include')) return { body, origins };
+  const root = path.dirname(inputPath);
+  const active = new Set([fs.realpathSync(inputPath)]);
+  const lines = [];
+  let fenced = false;
+  function expand(file, text) {
+    for (const line of linesWithEndings(text)) {
+      const content = line.trimEnd();
+      const include = !fenced && content.match(/^:::include\s+(.+)$/);
+      if (!include) {
+        fenced = fenced ? !FENCE_CLOSE.test(content) : FENCE_OPEN.test(content);
+        lines.push(line);
+        origins.push(file);
+        continue;
+      }
+      const ref = include[1];
+      const context = `${file}: include "${ref}"`;
+      if (!/\.md$/i.test(ref)) throw new RenderError(`${context}: expected a .md file`);
+      const part = readBelow(root, path.dirname(file), ref, context);
+      if (active.has(part.real)) throw new RenderError(`${context}: include cycle`);
+      if (/^\uFEFF?---[ \t]*\r?\n(?:[^\n]*\n)*?---[ \t]*\r?(?:\n|$)/.test(part.text)) {
+        throw new RenderError(`${context}: included files cannot have frontmatter`);
+      }
+      active.add(part.real);
+      const eol = line.match(/\r?\n$/)?.[0] || '';
+      expand(part.file, part.text.endsWith('\n') ? part.text : part.text + eol);
+      active.delete(part.real);
+    }
+  }
+  expand(inputPath, body);
+  return { body: lines.join(''), origins };
+}
+
+const EXCERPT_LANGS = {
+  '.swift': 'swift', '.kt': 'kt', '.java': 'java', '.m': 'objc', '.js': 'js', '.ts': 'ts',
+  '.tsx': 'tsx', '.dart': 'dart', '.xml': 'xml', '.json': 'json', '.gradle': 'gradle', '.kts': 'kt',
+};
+
+function excerptToken(doc, line, lang, buf, closed) {
+  const ref = buf.join('\n').trim();
+  const context = `${doc.origins[line] || doc.inputPath}: excerpt "${ref}"`;
+  const fail = reason => { throw new RenderError(`${context}: ${reason}`); };
+  if (!closed) fail('missing closing fence');
+  if (/\s/.test(lang.trim())) fail('expected at most one language');
+  const match = ref.match(/^(.+):(-?\d+)-(-?\d+)$/);
+  if (buf.length !== 1 || !match) fail('expected one line: path:start-end');
+  if (!doc.srcRoot) fail('set --src-root or frontmatter src_root');
+  const [, file, first, last] = match;
+  const start = Number(first), end = Number(last);
+  if (start < 1 || start > end) fail('expected 1 <= start <= end');
+  const { text } = readBelow(doc.srcRoot, doc.srcRoot, file, context);
+  const lines = linesWithEndings(text);
+  if (end > lines.length) fail(`end exceeds file length (${lines.length} lines)`);
+  const body = lines.slice(start - 1, end).join('');
+  if (body.includes('```')) fail('backtick fence inside excerpt');
+  return {
+    type: 'excerpt', body,
+    caption: `${/^zh/i.test(doc.lang) ? '出处：' : 'Source:'} ${ref}`,
+    filename: `${path.basename(file)}:${first}-${last}`,
+    lang: lang.trim() || EXCERPT_LANGS[path.extname(file).toLowerCase()] || '',
+  };
+}
+
 // ---------- images ----------
 
 const IMAGE_TYPES = {
   '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
   '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
 };
-
-class RenderError extends Error {}
 
 let imageBase = process.cwd();
 
@@ -318,7 +423,8 @@ function renderCode(lang, filename, raw) {
   let body = escapeHtml(raw);
   if (lang) {
     const prefix = commentPrefix(lang);
-    body = raw.split('\n').map(line => highlightLine(line, prefix)).join('\n');
+    // A tag between CR and LF would make the HTML parser emit two line breaks.
+    body = raw.split(/(\r?\n)/).map((part, i) => i % 2 ? part : highlightLine(part, prefix)).join('');
   }
   const meta = `<div class="codeblock__meta">${lang ? `<span class="codeblock__lang">${escapeHtml(lang)}</span>` : ''}${copyButton()}</div>`;
   const header = (filename || lang)
@@ -434,12 +540,13 @@ function listMarker(line) {
 // A list runs while lines are blank, indented under the current item, or
 // sibling markers of the same kind. Sub-lists and continuation paragraphs
 // only need two spaces of indent, and blank lines never restart numbering.
-function parseList(lines, i) {
+function parseList(lines, i, tokenizeItem) {
   const first = listMarker(lines[i]);
   const items = [];
   while (i < lines.length) {
     const marker = listMarker(lines[i]);
     if (!marker || marker.ordered !== first.ordered || marker.indent >= first.indent + 2) break;
+    const itemStart = i;
     const nested = marker.indent + 2;
     const body = [];
     i++;
@@ -461,7 +568,7 @@ function parseList(lines, i) {
     const indents = body.filter(l => l.trim()).map(leadingSpaces);
     const dedent = Math.min(marker.contentIndent, ...indents);
     const content = [marker.text, ...body.map(l => l.slice(Math.min(dedent, leadingSpaces(l))))];
-    items.push(tokenize(content.join('\n')));
+    items.push(tokenizeItem(content.join('\n'), itemStart));
     let j = i;
     while (j < lines.length && /^\s*$/.test(lines[j])) j++;
     const next = j < lines.length ? listMarker(lines[j]) : null;
@@ -512,7 +619,8 @@ function startsBlock(line) {
     || (listMarker(line)?.indent ?? 4) <= 3;
 }
 
-function tokenize(md) {
+function tokenize(md, doc, offset = 0) {
+  const nested = (text, start) => tokenize(text, doc, offset + start);
   const lines = md.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
   const out = [];
@@ -544,10 +652,10 @@ function tokenize(md) {
     const det = line.match(/^:::details\s+(.+?)\s*$/);
     if (det) {
       const buf = [];
-      i++;
+      const start = ++i;
       while (i < lines.length && !/^:::\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
       i++; // skip closing :::
-      out.push({ type: 'details', title: det[1], raw: buf.join('\n') });
+      out.push({ type: 'details', title: det[1], tokens: nested(buf.join('\n'), start) });
       continue;
     }
 
@@ -556,15 +664,17 @@ function tokenize(md) {
     if (h) { out.push({ type: 'heading', level: h[1].length, text: h[2] }); i++; continue; }
 
     // fenced code
-    const fence = line.match(/^```\s*(\S*)\s*(.*)$/);
+    const fence = line.match(FENCE_OPEN);
     if (fence) {
       const lang = fence[1] || '';
       const filename = fence[2] || '';
       const buf = [];
-      i++;
-      while (i < lines.length && !/^```\s*$/.test(lines[i])) { buf.push(lines[i]); i++; }
+      const opening = i++;
+      while (i < lines.length && !FENCE_CLOSE.test(lines[i])) { buf.push(lines[i]); i++; }
+      out.push(lang === 'excerpt'
+        ? excerptToken(doc, offset + opening, filename, buf, i < lines.length)
+        : { type: 'code', lang, filename, body: buf.join('\n') });
       i++; // skip closing fence
-      out.push({ type: 'code', lang, filename, body: buf.join('\n') });
       continue;
     }
 
@@ -598,7 +708,10 @@ function tokenize(md) {
       const joined = buf.join('\n').trim();
       const cm = joined.match(/^\[(\w+)\]\s*([\s\S]*)$/);
       if (cm && CALLOUT_TAGS[cm[1].toUpperCase()]) {
-        out.push({ type: 'callout', tag: cm[1].toUpperCase(), body: joinLines(cm[2].split('\n')), raw: cm[2] });
+        const tag = cm[1].toUpperCase();
+        const body = cm[2].split('\n');
+        out.push({ type: 'callout', tag, body: joinLines(body),
+          tokens: CALLOUT_TAGS[tag].block ? nested(cm[2], i - body.length) : null });
       } else {
         out.push({ type: 'blockquote', body: joined });
       }
@@ -608,7 +721,7 @@ function tokenize(md) {
     // list (ordered or unordered, nested by indentation)
     const marker = listMarker(line);
     if (marker && marker.indent <= 3) {
-      const { token, next } = parseList(lines, i);
+      const { token, next } = parseList(lines, i, nested);
       out.push(token);
       i = next;
       continue;
@@ -699,7 +812,8 @@ function render(tokens, nextId) {
       html += renderMatrix(t.body);
       continue;
     }
-    if (t.type === 'code') {
+    if (t.type === 'code' || t.type === 'excerpt') {
+      if (t.type === 'excerpt') html += `<p class="source">${escapeHtml(t.caption)}</p>`;
       html += renderCode(t.lang, t.filename, t.body);
       continue;
     }
@@ -708,7 +822,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'callout' && CALLOUT_TAGS[t.tag].block) {
-      html += `<div class="legend" role="note">${render(tokenize(t.raw), nextId).html}</div>`;
+      html += `<div class="legend" role="note">${render(t.tokens, nextId).html}</div>`;
       continue;
     }
     if (t.type === 'callout') {
@@ -720,7 +834,7 @@ function render(tokens, nextId) {
       continue;
     }
     if (t.type === 'details') {
-      html += `<details class="details"><summary>${inline(t.title)}</summary>${render(tokenize(t.raw), nextId).html}</details>`;
+      html += `<details class="details"><summary>${inline(t.title)}</summary>${render(t.tokens, nextId).html}</details>`;
       continue;
     }
     if (t.type === 'table') {
@@ -807,10 +921,17 @@ function renderToc(headings) {
 // ---------- main ----------
 
 function usage() {
-  console.error('Usage: node render.mjs <input.md> [<input.md> ...] <output.html>');
+  console.error('Usage: node render.mjs [--src-root DIR] <input.md> [<input.md> ...] <output.html>');
 }
 
 const positional = process.argv.slice(2);
+const rootIndex = positional.indexOf('--src-root');
+let cliRoot;
+if (rootIndex !== -1) {
+  const [, dir] = positional.splice(rootIndex, 2);
+  if (!dir || positional.includes('--src-root')) { usage(); process.exit(1); }
+  cliRoot = path.resolve(dir);
+}
 if (positional.length < 2) { usage(); process.exit(1); }
 
 const inputPaths = positional.slice(0, -1).map(p => path.resolve(p));
@@ -842,7 +963,9 @@ function loadDoc(inputPath) {
   const raw = fs.readFileSync(inputPath, 'utf8');
   const parsed = parseFrontmatter(raw);
   const meta = parsed.meta;
-  let body = parsed.body;
+  const expanded = expandIncludes(inputPath, parsed.body);
+  let body = expanded.body;
+  let offset = 0;
 
   // Without a frontmatter title, a leading "# Title" line is the title.
   if (!meta.title) {
@@ -850,6 +973,7 @@ function loadDoc(inputPath) {
     if (h1) {
       meta.title = h1[1];
       body = body.slice(h1[0].length);
+      offset = h1[0].split('\n').length - 1;
     }
   }
 
@@ -868,16 +992,11 @@ function loadDoc(inputPath) {
 
   FN_USED.clear();
   imageBase = path.dirname(inputPath);
-  const tokens = tokenize(body);
-  let articleHtml, headings, footnotesHtml;
-  try {
-    ({ html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(pristine, tokens))));
-    footnotesHtml = renderFootnotes(tokens);
-  } catch (err) {
-    if (!(err instanceof RenderError)) throw err;
-    console.error(`error: ${err.message}`);
-    process.exit(1);
-  }
+  const lang = meta.lang || (/\p{Script=Han}/u.test(meta.title + body) ? 'zh-CN' : 'en');
+  const srcRoot = cliRoot || (typeof meta.src_root === 'string' && meta.src_root && path.resolve(imageBase, meta.src_root));
+  const tokens = tokenize(body, { inputPath, origins: expanded.origins, srcRoot, lang }, offset);
+  const { html: articleHtml, headings } = render(tokens, idAllocator(reservedIds(pristine, tokens)));
+  const footnotesHtml = renderFootnotes(tokens);
 
   // Header: the eyebrow and the title only. Other frontmatter fields (summary,
   // generated_by, date, tags, sources, version) stay in the source as a record.
@@ -887,9 +1006,9 @@ function loadDoc(inputPath) {
 </header>`;
 
   return {
-    raw,
+    raw: raw.slice(0, raw.length - parsed.body.length) + expanded.body,
     meta,
-    lang: meta.lang || (/\p{Script=Han}/u.test(meta.title + body) ? 'zh-CN' : 'en'),
+    lang,
     articleHeader,
     articleHtml,
     tocHtml: renderToc(headings),
@@ -898,7 +1017,14 @@ function loadDoc(inputPath) {
   };
 }
 
-const docs = inputPaths.map(loadDoc);
+let docs;
+try {
+  docs = inputPaths.map(loadDoc);
+} catch (err) {
+  if (!(err instanceof RenderError)) throw err;
+  console.error(`error: ${err.message}`);
+  process.exit(1);
+}
 const seen = new Map();
 for (const [i, d] of docs.entries()) {
   const key = d.lang.toLowerCase();
@@ -969,7 +1095,7 @@ fill(/<!-- BEGIN: FOOTNOTES[\s\S]*?<!-- END: FOOTNOTES -->/, multi ? '' : first.
 fill(/<!-- BEGIN: SOURCES[\s\S]*?<!-- END: SOURCES -->/, '');
 fill(/<!-- BEGIN: GLOSSARY[\s\S]*?<!-- END: GLOSSARY -->/, '');
 
-// Embed each source MD so extract.mjs can recover it byte for byte: the first
+// Embed each Markdown source with includes expanded and excerpts intact: the first
 // as #source-md, the others as #source-md-<lang>. In a textarea with & and <
 // escaped, no source text can open or close markup; the newline after the
 // start tag is dropped by the HTML parser.
