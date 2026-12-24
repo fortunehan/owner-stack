@@ -854,19 +854,31 @@ test('matrix print styles let wide static tables wrap instead of clipping column
   assert.match(print, /td:first-child code\s*\{[^}]*white-space:\s*normal/);
 });
 
-test('matrix references in separate panes share one inert data script per resolved file', () => {
+test('each language pane embeds its own localized matrix from the same file', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { en: 'Unauthorized', zh: '未授权' };
+  data.cells.a.s503[0].text = { en: 'Offline', zh: '离线', 'zh-cn': '未联网' };
+  data.ui.search = { en: 'Find', zh: '查找' };
   const r = run(MATRIX_BLOCK, {
-    files: { 'm.json': MATRIX_FIXTURE, 'zh.md': ZH_MD + '\n```matrix\n./m.json\n```\n' },
+    files: { 'm.json': JSON.stringify(data), 'zh.md': ZH_MD + '\n' + MATRIX_BLOCK },
     args: (input, output, dir) => [input, path.join(dir, 'zh.md'), output],
   });
   assert.equal(r.status, 0, r.stderr);
-  const scripts = [...r.html.matchAll(/<script type="application\/json" class="matrix__data"([^>]*)>(.*?)<\/script>/gs)];
-  assert.equal(scripts.length, 1);
-  assert.deepEqual(JSON.parse(scripts[0][2]), JSON.parse(MATRIX_FIXTURE));
-  assert.doesNotMatch(scripts[0][2], /</);
-  const id = scripts[0][1].match(/id="([^"]+)"/)[1];
-  assert.deepEqual([...r.html.matchAll(/<div class="matrix" data-matrix="([^"]+)">/g)].map(m => m[1]), [id, id]);
-  assert.ok(!article(r.html).includes(scripts[0][0]), 'shared data must survive removal of either pane');
+  const panes = article(r.html).split('<div class="lang-pane" data-lang="').slice(1);
+  assert.equal(panes.length, 2);
+  for (const [index, [lang, label, text, search]] of [
+    ['en', 'Unauthorized', 'Offline', 'Find'], ['zh-CN', '未授权', '未联网', '查找'],
+  ].entries()) {
+    assert.ok(panes[index].startsWith(`${lang}"`));
+    const scripts = [...panes[index].matchAll(/<div class="matrix" data-matrix><script type="application\/json" class="matrix__data">(.*?)<\/script>/gs)];
+    assert.equal(scripts.length, 1, lang);
+    assert.doesNotMatch(scripts[0][1], /</);
+    const expected = JSON.parse(MATRIX_FIXTURE);
+    expected.rows[0].label = label;
+    expected.cells.a.s503[0].text = text;
+    expected.ui.search = search;
+    assert.deepEqual(JSON.parse(scripts[0][1]), expected);
+  }
 });
 
 test('a matrix block with a missing file, bad JSON or an unknown kind fails with a message', () => {

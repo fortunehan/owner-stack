@@ -1296,7 +1296,6 @@ dfn { font-style: italic; border-bottom: 1px dotted var(--text-faint); cursor: h
   </div>
 </div>
 
-<!-- MATRIX DATA -->
 <textarea id="source-md" hidden readonly autocomplete="off">
 ---
 title: {{TITLE}}
@@ -1557,10 +1556,9 @@ First paragraph of the article body.
   // tables, one group at a time. Filters, search and active-filter pills
   // apply to both.
   function initMatrix(root) {
-    const dataEl = root.querySelector('script.matrix__data')/* MATRIX REF */;
+    const dataEl = root.querySelector('script.matrix__data');
     let data;
     try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
-    /* MATRIX LANGUAGE */
     const ui = data.ui || {};
     const tx = (k, d) => (ui[k] === undefined ? d : ui[k]);
     const groups = [];
