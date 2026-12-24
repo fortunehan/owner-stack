@@ -51,3 +51,4 @@
 - 新增 ```` ```excerpt [语言] ````：从 `--src-root` 或 frontmatter 的 `src_root` 按行摘录，校验路径和行号，按报告语言标注出处，保留摘录指令供再次渲染。摘录中的围栏按代码显示，末尾与手写围栏一样不带额外换行。
 - 新增多层 `:::include`，只允许根 Markdown 目录内无 frontmatter 的片段，拒绝循环、符号链接越界和片段内未闭合的围栏。片段与摘录源文件都忽略开头的 UTF-8 BOM。嵌入的是展开后的 Markdown，`extract.mjs` 无需章节文件即可取回完整正文。
 - 新增 `render.test.mjs` 覆盖以上各项，`examples/` 是图片内嵌样例。
+- 新增 `check.mjs` 和 `check.test.mjs`：临时渲染后检查页内与跨报告链接、多语言章节编号与各类块数量，可指定语言排查混入的中日韩文字。
