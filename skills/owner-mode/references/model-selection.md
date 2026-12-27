@@ -6,7 +6,7 @@
 
 1. 每次读目标 Host 的 list_profiles，核对 Profile 的 ID、名称、provider、model，另查可用额度。只使用该角色的 Profile。用户本票指定优先于批次指定，其次按下表选。把本批偏好记入任务书，续批时读取，其他批次不继承。用户只指定一个角色时保留它，重算其余角色。
 2. 额度用尽或不可用时，从可用候选中重选。过期的用量报告不能证明额度耗尽。明确指定无法满足、明确指定互相冲突或没有合法组合时暂停相关派单，说明原因和可选方案。用户说“尽量”时允许偏离并记录原因。
-3. 每个角色独立会话。Reviewer 与该票实际参与实现的所有模型必须不同，优先跨厂商。比较底层模型，Claude 与 Copilot 的 Sonnet 5.5 算同一模型。Validator 尽量与 Worker 不同，可以与 Reviewer 同模型。只有 owner-mode 要求验收或用户要求时才开 Validator。Leader 可与 Worker 同模型。
+3. 每个角色独立会话。Reviewer 与该票实际参与实现的所有模型必须不同，优先跨厂商。比较底层模型，Claude 与 Copilot 的 Sonnet 5.5 算同一模型。Validator 尽量与 Worker 不同，可以与 Reviewer 同模型。先按[验收与交接](../SKILL.md#验收与交接)决定是否开 Validator，再选模型。下表仅列候选，不因有可用 Profile 就派单。Leader 可与 Worker 同模型。
 
 | 情形 | Worker | Reviewer | 按需验收 |
 |---|---|---|---|
@@ -33,7 +33,7 @@ Profile 按「提供方缩写 角色 - 模型缩写」命名。A 代表 Claude C
 
 ## 校验和记录
 
-在目标 Host 上把 OWNER_MODE 设为当前技能目录（含 SKILL.md），用实际 Profile 全名运行以下命令。脚本从 PASEO_HOME（默认 ~/.paseo）读取 config.json。实现前预选可用评审人，实际评审前重新检查。未选验收时省略 --validator。正式派单必须传 batch.py 输出的批次目录和真实票号，脚本自动读取同票历史。未记入文件的实现模型逐个追加 --implemented，传 model 字段原值。
+在目标 Host 上把 OWNER_MODE 设为当前技能目录（含 SKILL.md），用实际 Profile 全名运行以下命令。脚本从 PASEO_HOME（默认 ~/.paseo）读取 config.json。实现前预选可用评审人，实际评审前重新检查。脚本要求预选 Reviewer，即使 L1 免评也只做预选，不为此创建会话。未选验收时省略 --validator。正式派单必须传 batch.py 输出的批次目录和真实票号，脚本自动读取同票历史。未记入文件的实现模型逐个追加 --implemented，传 model 字段原值。
 
 ```sh
 python3 "$OWNER_MODE/scripts/check_models.py" --worker 'C Worker - A6.3' --reviewer 'A Reviewer - O5.5' --validator 'A Validator - S5.5' --batch-dir "$BATCH_DIR" --ticket "$TICKET"
