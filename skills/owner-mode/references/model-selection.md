@@ -10,17 +10,17 @@
 
 | 情形 | Worker | Reviewer | 按需验收 |
 |---|---|---|---|
-| 常规 | Claude Worker - S5.5 | GPT Reviewer - A6.3 | Claude Validator - S5.5 |
-| 复杂、跨模块 | Claude Worker - O5.5 | GPT Reviewer - A6.3 | Claude Validator - S5.5 |
-| GPT 实现 | GPT Worker - A6.3 | Claude Reviewer - O5.5 | Claude Validator - S5.5 |
-| 节省 Claude 直连额度 | Pi Worker - Copilot S5.5 | GPT Reviewer - A6.3 | Pi Validator - Copilot S5.5 |
-| 节省 GPT 额度 | Claude Worker - S5.5 | Claude Reviewer - O5.5 | Claude Validator - S5.5 |
+| 常规 | A Worker - S5.5 | C Reviewer - A6.3 | A Validator - S5.5 |
+| 复杂、跨模块 | A Worker - O5.5 | C Reviewer - A6.3 | A Validator - S5.5 |
+| GPT 实现 | C Worker - A6.3 | A Reviewer - O5.5 | A Validator - S5.5 |
+| 节省 Claude 直连额度 | P Worker - S5.5 | C Reviewer - A6.3 | P Validator - S5.5 |
+| 节省 GPT 额度 | A Worker - S5.5 | A Reviewer - O5.5 | A Validator - S5.5 |
 
-表中验收为常规选择。高风险且实现为 Sonnet 时优先考虑 GPT Validator - A6.3，Claude 额度不足或需要独立推演时也可用它。调查用 Claude Explorer - S5.5 或 Pi Explorer - Copilot S5.5，方案咨询沿用 Advisor - Fable 的 notes。
+表中验收为常规选择。高风险且实现为 Sonnet 时优先考虑 C Validator - A6.3，Claude 额度不足或需要独立推演时也可用它。调查用 A Explorer - S5.5 或 P Explorer - S5.5，方案咨询沿用 A Advisor - F5.2 的 notes。
 
-Pi 的渠道名属于 model，provider 始终用 pi。旧批次的 Copilot Worker、Validator、Explorer 按原 Profile ID 核对改名后的 Pi 角色，保留历史记录。
-- 明确范围的只读检索可选 Pi Explorer - DeepSeek V4.1 Flash。涉及复杂判断时沿用默认调查角色。
-- Sonnet 实现需要异模型验收、直连额度紧张时可选 Pi Validator - Copilot Sol 6.2。Auto 与 Copilot 的 GPT-6.2 Sol 按同一模型处理，不自动切换渠道。
+Profile 按「提供方缩写 角色 - 模型缩写」命名。A 代表 Claude Code，C 代表 Codex，P 代表 Pi。模型缩写 O、S、F、A、Sol、D…F 分别指 Opus、Sonnet、Fable、Astra、Sol、DeepSeek Flash。派单取实际 provider 和 model，保留 Pi 的渠道信息。旧批次按原 Profile ID 核对新名称，保留历史记录。
+- 明确范围的只读检索可选 P Explorer - D4.1F。涉及复杂判断时沿用默认调查角色。
+- Sonnet 实现需要异模型验收、直连额度紧张时可选 P Validator - Sol6.2。Auto 与 Copilot 的 GPT-6.2 Sol 按同一模型处理，不自动切换渠道。
 - 只把实际存在的 Profile 作为候选。创建时将 provider 和完整 model 用一个斜杠拼接，保留 model 内所有斜杠。Pi 未配置 modeId 时省略该字段。
 
 ## 校验和记录
@@ -28,7 +28,7 @@ Pi 的渠道名属于 model，provider 始终用 pi。旧批次的 Copilot Worke
 在目标 Host 上把 OWNER_MODE 设为当前技能目录（含 SKILL.md），用实际 Profile 全名运行以下命令。脚本从 PASEO_HOME（默认 ~/.paseo）读取 config.json。实现前预选可用评审人，实际评审前重新检查。未选验收时省略 --validator。正式派单必须传 batch.py 输出的批次目录和真实票号，脚本自动读取同票历史。未记入文件的实现模型逐个追加 --implemented，传 model 字段原值。
 
 ```sh
-python3 "$OWNER_MODE/scripts/check_models.py" --worker 'GPT Worker - A6.3' --reviewer 'Claude Reviewer - O5.5' --validator 'Claude Validator - S5.5' --batch-dir "$BATCH_DIR" --ticket "$TICKET"
+python3 "$OWNER_MODE/scripts/check_models.py" --worker 'C Worker - A6.3' --reviewer 'A Reviewer - O5.5' --validator 'A Validator - S5.5' --batch-dir "$BATCH_DIR" --ticket "$TICKET"
 ```
 
 仅退出码 0 且输出的 ID、名称、provider、model 与目标 Host 最新 Profile 一致才可派出。缺失、冲突或模型未知时重选并复查，解决不了就暂停。只读调查和方案咨询无需预选实现组合。按 Paseo 技能展开实际所选 Profile，把 systemPrompt、modeId、thinkingOptionId 放进 settings，把 options 映射到 settings.features，带票号标签。不可用不同 provider 或 thinking 冒充异模型。
@@ -38,5 +38,5 @@ python3 "$OWNER_MODE/scripts/check_models.py" --worker 'GPT Worker - A6.3' --rev
 每条记录使用下面的字段名，ticket 为字符串，role 取 Worker、Reviewer、Validator、Explorer 或 Advisor。校验只读取本票 Worker 的 model。待核实的记录查清后原位补全。
 
 ```json
-{"time":"<ISO时间>","ticket":"T01","role":"Worker","profile":"Claude Worker - S5.5","profileId":"<实际ID>","provider":"claude","model":"claude-sonnet-5-5","serverId":"<主机>","workspaceId":"<工作区>","agentId":"<会话>","reason":"常规实现"}
+{"time":"<ISO时间>","ticket":"T01","role":"Worker","profile":"A Worker - S5.5","profileId":"<实际ID>","provider":"claude","model":"claude-sonnet-5-5","serverId":"<主机>","workspaceId":"<工作区>","agentId":"<会话>","reason":"常规实现"}
 ```
