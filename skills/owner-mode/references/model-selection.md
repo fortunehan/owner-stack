@@ -16,12 +16,20 @@
 | 节省 Claude 直连额度 | P Worker - S5.5 | C Reviewer - A6.3 | P Validator - S5.5 |
 | 节省 GPT 额度 | A Worker - S5.5 | A Reviewer - O5.5 | A Validator - S5.5 |
 
-表中验收为常规选择。高风险且实现为 Sonnet 时优先考虑 C Validator - A6.3，Claude 额度不足或需要独立推演时也可用它。调查用 A Explorer - S5.5 或 P Explorer - S5.5，方案咨询沿用 A Advisor - F5.2 的 notes。
+表中验收为常规选择。Claude 直连额度紧张时可用 P Validator - S5.5。调查用 A Explorer - S5.5 或 P Explorer - S5.5，方案咨询沿用 A Advisor - F5.2 的 notes。
 
 Profile 按「提供方缩写 角色 - 模型缩写」命名。A 代表 Claude Code，C 代表 Codex，P 代表 Pi。模型缩写 O、S、F、A、Sol、D…F 分别指 Opus、Sonnet、Fable、Astra、Sol、DeepSeek Flash。派单取实际 provider 和 model，保留 Pi 的渠道信息。旧批次按原 Profile ID 核对新名称，保留历史记录。
 - 明确范围的只读检索可选 P Explorer - D4.1F。涉及复杂判断时沿用默认调查角色。
-- Sonnet 实现需要异模型验收、直连额度紧张时可选 P Validator - Sol6.2。Auto 与 Copilot 的 GPT-6.2 Sol 按同一模型处理，不自动切换渠道。
+- Sonnet 实现的高风险任务优先异模型验收。Sonnet 实现需要异模型验收时优先 P Validator - Sol6.2。Auto 与 Copilot 的 GPT-6.2 Sol 按同一模型处理，不自动切换渠道。
 - 只把实际存在的 Profile 作为候选。创建时将 provider 和完整 model 用一个斜杠拼接，保留 model 内所有斜杠。Pi 未配置 modeId 时省略该字段。
+
+## 仅限负责人明确指定 Astra 验收
+
+这是只用本角色 Profile 的唯一例外，仅适用于指定范围，不因风险或额度自动启用。旧记录中已移除的验收配置不作为新派单依据。
+
+1. 按下节正常校验 Worker、Reviewer 和历史实现模型。临时验收没有独立 Profile，省略 --validator，不把其他角色传给该参数。
+2. 从最新 list_profiles 读取 A Validator - S5.5 的 systemPrompt 原文。仅从 C Worker - A6.3 取运行参数，核对 provider 为 codex、model 为 gpt-6.3-astra，并通过 list_models 和 inspect_provider 确认模型、thinking 和模式可用。缺失或不符时暂停。不得沿用 Worker 提示词或会话。
+3. 在同票工作区单独创建 Validator，使用 codex/gpt-6.3-astra、核实的 modeId 和 thinkingOptionId、验收提示词和票号标签。按下节核实实际会话。记录 role 为 Validator，profile 和 profileId 为 null，reason 写明负责人指定和两个来源 Profile 的名称与 ID。该验收不能替代独立评审。
 
 ## 校验和记录
 
