@@ -41,13 +41,19 @@ class OwnerTest(unittest.TestCase):
         profiles = [
             dict(id='1', name='Claude Worker - S', provider='claude', model='claude-sonnet-5-5'),
             dict(id='2', name='GPT Reviewer - A', provider='codex', model='gpt-6.3-astra'),
-            dict(id='3', name='Copilot Reviewer - S', provider='pi', model='magpie/copilot/claude-sonnet-5.5'),
+            dict(id='3', name='Pi Reviewer - Copilot S', provider='pi', model='magpie/copilot/claude-sonnet-5.5'),
+            dict(id='4', name='Pi Reviewer - Copilot Sol', provider='pi', model='magpie/copilot/gpt-6.2-sol'),
         ]
         self.env['PASEO_HOME'] = str(self.home)
         (self.home / 'config.json').write_text(json.dumps(dict(daemon=dict(agentProfiles=profiles))))
         check = (sys.executable, TOOLS / 'check_models.py', '--worker', profiles[0]['name'],
                  '--batch-dir', self.home, '--ticket', 'T01', '--reviewer')
         self.call(*check, profiles[2]['name'], ok=False)
+        sol = profiles[3]['name']
+        self.assertEqual(json.loads(self.call(*check, sol))['Reviewer']['identity'], 'gpt-6.2-sol')
+        self.call(*check, sol, '--implemented', 'magpie/auto/gpt-6.2-sol', ok=False)
+        self.call(*check, sol, '--implemented', 'magpie/openrouter/deepseek/deepseek-v4.1-flash-1017')
+        self.call(*check, sol, '--implemented', 'magpie/unknown', ok=False)
         log = self.home / 'dispatch.jsonl'
         entry = dict(ticket='T02', role='Worker', model='openai-codex/gpt-6.3-astra')
         log.write_text(json.dumps(entry))
