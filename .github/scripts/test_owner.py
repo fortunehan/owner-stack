@@ -37,6 +37,25 @@ class OwnerTest(unittest.TestCase):
         path.write_text('#!/bin/sh\n' + body)
         path.chmod(0o755)
 
+    def test_paseo_models(self):
+        profiles = [
+            dict(id='1', name='Claude Worker - S', provider='claude', model='claude-sonnet-5-5'),
+            dict(id='2', name='GPT Reviewer - A', provider='codex', model='gpt-6.3-astra'),
+            dict(id='3', name='Copilot Reviewer - S', provider='pi', model='magpie/copilot/claude-sonnet-5.5'),
+        ]
+        self.env['PASEO_HOME'] = str(self.home)
+        (self.home / 'config.json').write_text(json.dumps(dict(daemon=dict(agentProfiles=profiles))))
+        check = (sys.executable, TOOLS / 'check_models.py', '--worker', profiles[0]['name'],
+                 '--batch-dir', self.home, '--ticket', 'T01', '--reviewer')
+        self.call(*check, profiles[2]['name'], ok=False)
+        log = self.home / 'dispatch.jsonl'
+        entry = dict(ticket='T02', role='Worker', model='openai-codex/gpt-6.3-astra')
+        log.write_text(json.dumps(entry))
+        self.assertEqual(json.loads(self.call(*check, profiles[1]['name']))['Reviewer']['id'], '2')
+        entry['ticket'] = 'T01'
+        log.write_text(json.dumps(entry))
+        self.call(*check, profiles[1]['name'], ok=False)
+
     def test_missing(self):
         self.stub('sleep', 'exit 0')
         self.stub('paseo', '''if [ "$1" = permit ]; then echo '[]'; else

@@ -2,7 +2,7 @@
 
 先按 `paseo` 技能核实目标 Host、主仓库 Project 和已存在的 Workspace。
 记录 serverId、projectId、workspaceId、agentId；命令始终使用同一 daemon，本机非默认目录显式设置 `PASEO_HOME`。
-每次派单前重新 `list_profiles`，按 notes 选择角色，展开为 `create_agent` 参数并带 `labels: { ticket: <票号> }`。
+每次派单前重新 `list_profiles`，按[模型选择规则](model-selection.md)和 notes 选人、校验并记录派单。将选定的 Profile 展开为 `create_agent` 参数并带 `labels: { ticket: <票号> }`。
 没有 MCP 时用 `paseo run --workspace <id> --label ticket=<票号> --provider <提供方> --model <模型> --no-wait --json <任务>`；CLI 可连接不代表能读 Profile，缺选人依据时请负责人定。
 
 获准建树时用 `create_workspace` 的 `isolation: worktree`、`mode: branch-off`，`baseBranch` 指向已核实的基线。
