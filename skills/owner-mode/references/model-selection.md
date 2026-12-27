@@ -13,10 +13,15 @@
 | 常规 | Claude Worker - S5.5 | GPT Reviewer - A6.3 | Claude Validator - S5.5 |
 | 复杂、跨模块 | Claude Worker - O5.5 | GPT Reviewer - A6.3 | Claude Validator - S5.5 |
 | GPT 实现 | GPT Worker - A6.3 | Claude Reviewer - O5.5 | Claude Validator - S5.5 |
-| 节省 Claude 直连额度 | Copilot Worker - S5.5 | GPT Reviewer - A6.3 | Copilot Validator - S5.5 |
+| 节省 Claude 直连额度 | Pi Worker - Copilot S5.5 | GPT Reviewer - A6.3 | Pi Validator - Copilot S5.5 |
 | 节省 GPT 额度 | Claude Worker - S5.5 | Claude Reviewer - O5.5 | Claude Validator - S5.5 |
 
-表中验收为常规选择。高风险且实现为 Sonnet 时优先考虑 GPT Validator - A6.3，Claude 额度不足或需要独立推演时也可用它。调查用 Claude Explorer - S5.5 或 Copilot Explorer - S5.5，方案咨询沿用 Advisor - Fable 的 notes。
+表中验收为常规选择。高风险且实现为 Sonnet 时优先考虑 GPT Validator - A6.3，Claude 额度不足或需要独立推演时也可用它。调查用 Claude Explorer - S5.5 或 Pi Explorer - Copilot S5.5，方案咨询沿用 Advisor - Fable 的 notes。
+
+Pi 的渠道名属于 model，provider 始终用 pi。旧批次的 Copilot Worker、Validator、Explorer 按原 Profile ID 核对改名后的 Pi 角色，保留历史记录。
+- 明确范围的只读检索可选 Pi Explorer - DeepSeek V4.1 Flash。涉及复杂判断时沿用默认调查角色。
+- Sonnet 实现需要异模型验收、直连额度紧张时可选 Pi Validator - Copilot Sol 6.2。Auto 与 Copilot 的 GPT-6.2 Sol 按同一模型处理，不自动切换渠道。
+- 只把实际存在的 Profile 作为候选。创建时将 provider 和完整 model 用一个斜杠拼接，保留 model 内所有斜杠。Pi 未配置 modeId 时省略该字段。
 
 ## 校验和记录
 

@@ -9,6 +9,9 @@ ALIASES = {
     "claude-sonnet-5-5": "sonnet-5.5",
     "magpie/copilot/claude-sonnet-5.5": "sonnet-5.5",
     "claude-opus-5-5": "opus-5.5",
+    "magpie/auto/gpt-6.2-sol": "gpt-6.2-sol",
+    "magpie/copilot/gpt-6.2-sol": "gpt-6.2-sol",
+    "magpie/openrouter/deepseek/deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-1017",
     "gpt-6.3-astra": "gpt-6.3-astra",
 }
 
