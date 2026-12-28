@@ -402,6 +402,251 @@ test('highlighted code shows exactly the source text', () => {
   assert.doesNotMatch(article(r.html), /class=class|&amp;#39;|"tk-[a-z]+">"/);
 });
 
+// ---------- excerpts and includes ----------
+
+const SRC_META = '---\ntitle: Fixture\nstatus: draft\nsrc_root: src\n---\n';
+const excerpt = (ref, lang = '') => '```excerpt' + (lang && ' ' + lang) + '\n' + ref + '\n```\n';
+
+function extractSource(r) {
+  const back = path.join(r.dir, 'back.md');
+  const x = spawnSync('node', [path.join(path.dirname(RENDER), 'extract.mjs'), r.output, back], { encoding: 'utf8' });
+  assert.equal(x.status, 0, x.stderr);
+  return fs.readFileSync(back, 'utf8');
+}
+
+test('excerpt preserves source line endings, whitespace and literals, and extracts as written', () => {
+  const body = excerpt('repo/A & B.swift:2-4').replaceAll('\n', '\r\n');
+  const code = '\tlet s = "</code>&"  \r\n\r\n  // $&  ';
+  const r = run(body, {
+    mdName: 'docs/report.md', frontmatter: SRC_META,
+    files: { 'docs/src/repo/A & B.swift': 'before\n' + code + '\nafter' },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(article(r.html), /<p class="source">Source: repo\/A &amp; B.swift:2-4<\/p><div class="codeblock">/);
+  assert.match(r.html, /class="codeblock__path">A &amp; B.swift:2-4<\/span>/);
+  assert.match(r.html, /class="tk-kw">let<\/span>/);
+  assert.deepEqual(codeTexts(r.html), [code]);
+  assert.equal(extractSource(r), SRC_META + body);
+});
+
+test('excerpt highlighting never splits a CRLF across HTML tags', () => {
+  const code = '// comment\r\nreturn 1;';
+  const r = run(excerpt('a.ts:1-2'), { frontmatter: SRC_META, files: { 'src/a.ts': code + '\r\n' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html.replace(/\r\n?/g, '\n')), ['// comment\nreturn 1;']);
+  assert.deepEqual(codeTexts(r.html), [code]);
+});
+
+test('excerpt treats backtick fences in Dart documentation as literal code', () => {
+  const code = '  /// ```json\n  /// {"error": "<missing>"}\n  /// ```';
+  const block = excerpt('interceptor.dart:2-4');
+  const r = run(block, { frontmatter: SRC_META, files: { 'src/interceptor.dart': 'before\n' + code + '\nafter' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), [code]);
+  assert.equal(extractSource(r), SRC_META + block);
+});
+
+test('excerpt generates the same code block HTML as a handwritten fence, including a final blank line', () => {
+  const code = '  let x = 1\n  // keep spaces  \n\n';
+  const r = run(excerpt('a.swift:1-3') + '```swift a.swift:1-3\n' + code + '```\n', {
+    frontmatter: SRC_META, files: { 'src/a.swift': code },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const blocks = r.html.match(/<div class="codeblock">[\s\S]*?<\/pre><\/div>/g);
+  assert.equal(blocks.length, 2);
+  assert.equal(blocks[0], blocks[1]);
+});
+
+test('excerpt strips the UTF-8 BOM at the start of a source file only', () => {
+  const r = run(excerpt('a.js:1-2'), { frontmatter: SRC_META, files: { 'src/a.js': '\uFEFFone\n\uFEFFtwo' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['one\n\uFEFFtwo']);
+});
+
+test('excerpt infers the language by extension, allows overrides and leaves unknown types plain', () => {
+  const types = { swift: 'swift', kt: 'kt', java: 'java', m: 'objc', js: 'js', ts: 'ts', tsx: 'tsx',
+    dart: 'dart', xml: 'xml', json: 'json', gradle: 'gradle', kts: 'kt' };
+  const files = { 'src/foo.txt': 'const 42', 'src/foo.JS': 'const 42' };
+  let body = '';
+  for (const ext of Object.keys(types)) {
+    files['src/foo.' + ext] = 'return 42';
+    body += excerpt(`foo.${ext}:1-1`);
+  }
+  const r = run(body + excerpt('foo.JS:1-1', 'ts') + excerpt('foo.txt:1-1'), { files, frontmatter: SRC_META });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...r.html.matchAll(/class="codeblock__lang">([^<]+)/g)].map(m => m[1]), [...Object.values(types), 'ts']);
+  assert.match(r.html, /<pre><code>const 42<\/code><\/pre>/);
+});
+
+test('excerpt CLI root resolves from cwd and overrides each language root; captions follow the document', () => {
+  const body = excerpt('a.kt:1-1');
+  const r = run(body, {
+    frontmatter: SRC_META,
+    files: { 'src/a.kt': 'wrong', 'snapshot/a.kt': 'right', 'zh.md': '# 标题\n' + body,
+      'fr.md': '---\ntitle: Test\nlang: fr\n---\n' + body },
+    args: (input, output, dir) => ['--src-root', path.relative(os.tmpdir(), path.join(dir, 'snapshot')),
+      input, path.join(dir, 'zh.md'), path.join(dir, 'fr.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['right', 'right', 'right']);
+  assert.deepEqual([...r.html.matchAll(/<p class="source">([^<]+)/g)].map(m => m[1]),
+    ['Source: a.kt:1-1', '出处：a.kt:1-1', 'Source: a.kt:1-1']);
+});
+
+test('excerpt captions use traditional Chinese for Taiwan, Hong Kong and Hant tags', () => {
+  const langs = ['zh', 'zh-Hans', 'zh-TW', 'zh-HK', 'zh-Hant', 'zh-Hant-MO'];
+  const r = run(excerpt('a.js:1-1'), {
+    frontmatter: SRC_META.replace('title:', 'lang: zh\ntitle:'),
+    files: { 'src/a.js': 'x', ...Object.fromEntries(langs.slice(1).map(lang =>
+      [`${lang}.md`, SRC_META.replace('title:', `lang: ${lang}\ntitle:`) + excerpt('a.js:1-1')])) },
+    args: (input, output, dir) => [input, ...langs.slice(1).map(lang => path.join(dir, `${lang}.md`)), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual([...r.html.matchAll(/<p class="source">([^<]+)/g)].map(m => m[1]),
+    ['出处', '出处', '出處', '出處', '出處', '出處'].map(label => `${label}：a.js:1-1`));
+});
+
+test('excerpt accepts --src-root=DIR', () => {
+  const r = run(excerpt('a.js:1-1'), {
+    files: { 'src/a.js': 'ok' },
+    args: (input, output, dir) => [input, output, `--src-root=${path.join(dir, 'src')}`],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['ok']);
+});
+
+test('excerpt accepts a symlink as the source root', () => {
+  const r = run(excerpt('a.js:1-1'), {
+    files: { 'snapshot/a.js': 'ok' },
+    args: (input, output, dir) => {
+      const link = path.join(fs.realpathSync(dir), 'src');
+      fs.symlinkSync(path.join(dir, 'snapshot'), link, 'dir');
+      return ['--src-root', link, input, output];
+    },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(codeTexts(r.html), ['ok']);
+});
+
+function failsWithoutOutput(r, file, ref, reason) {
+  assert.notEqual(r.status, 0);
+  assert.ok(r.stderr.includes(file), r.stderr);
+  assert.ok(r.stderr.includes(ref), r.stderr);
+  assert.match(r.stderr, reason);
+  assert.ok(!fs.existsSync(r.output));
+}
+
+for (const [ref, reason] of [
+  ['missing.js:1-1', /not found|ENOENT/i], ['a.js:0-1', /start/i], ['a.js:2-1', /start/i],
+  ['a.js:2-3', /2 lines/i], ['empty:1-1', /0 lines/i],
+  ['a.js:2', /path:start-end/i], ['a.js:2-2\nextra', /one line/i], ['../outside:1-1', /outside/i],
+]) {
+  test(`excerpt rejects ${JSON.stringify(ref)} without writing HTML`, () => {
+    const r = run(excerpt(ref), { frontmatter: SRC_META, files: { 'src/a.js': '  ```js\nend\n', 'src/empty': '', outside: 'x' } });
+    failsWithoutOutput(r, 'report.md', ref, reason);
+  });
+}
+
+test('excerpt needs an explicit source root', () => {
+  const r = run(excerpt('a.js:1-1'), { files: { 'a.js': 'x' } });
+  failsWithoutOutput(r, 'report.md', 'a.js:1-1', /--src-root/);
+});
+
+test('include expands nested paths before heading and excerpt parsing; extraction needs no fragments', () => {
+  const block = excerpt('a.js:1-2');
+  const literal = '```md\n:::include missing.md\n```\n';
+  const r = run('## Start\r\n:::include parts/one.md\r\n:::include parts/one.md\r\n' + literal, {
+    frontmatter: SRC_META,
+    files: { 'parts/one.md': '### Intro\n:::include more/two.md', 'parts/more/two.md': block,
+      'src/a.js': '  const x = 1;\n:::include literal.md' },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['start', 'intro', 'intro-2']);
+  assert.match(article(r.html), /<h3 id="intro-2">Intro/);
+  assert.equal(extractSource(r), SRC_META + '## Start\r\n' + ('### Intro\n' + block).repeat(2) + literal);
+  assert.deepEqual(codeTexts(r.html), ['  const x = 1;\n:::include literal.md', '  const x = 1;\n:::include literal.md', ':::include missing.md']);
+});
+
+test('include strips a UTF-8 BOM before parsing and embedding the first heading', () => {
+  const r = run('Intro\n:::include part.md\n', { files: { 'part.md': '\uFEFF## Section\n' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['section']);
+  assert.equal(embeddedSource(r.html), FRONTMATTER + 'Intro\n## Section\n');
+});
+
+test('include keeps a fragment without a final newline separate from the next parent line', () => {
+  const r = run(':::include part.md\r\n## Next\n', { files: { 'part.md': 'last' } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(tocHrefs(r.html), ['next']);
+  assert.equal(embeddedSource(r.html), FRONTMATTER + 'last\r\n## Next\n');
+});
+
+test('include rejects an unclosed fence in a nested fragment before it consumes the parent', () => {
+  const r = run(':::include part.md\nafter\n:::include next.md\n', {
+    files: { 'part.md': ':::include inner.md\n', 'inner.md': '```js\ncode\n', 'next.md': '## Next\n' },
+  });
+  failsWithoutOutput(r, 'inner.md', 'fence', /unclosed/i);
+});
+
+const badExcerpt = excerpt('bad.kt:1-3');
+for (const [name, root, part] of [
+  ['details', ':::details D\n:::include part.md\n:::\n', badExcerpt],
+  ['LEGEND', '## Intro\n\n:::include part.md\n', '> [LEGEND]\n' + badExcerpt.replace(/^(.+)/gm, '> $1')],
+  ['list', '## Intro\n\n:::include part.md\n', '- item\n' + badExcerpt.replace(/^(.+)/gm, '  $1')],
+  ['leading title', '# Title\r\n\r\n:::include part.md\n', badExcerpt],
+]) {
+  test(`include attributes an excerpt error to the right file after the ${name} offset`, () => {
+    const r = run(root, { frontmatter: name === 'leading title' ? '' : FRONTMATTER, files: { 'part.md': part } });
+    failsWithoutOutput(r, 'part.md', 'bad.kt:1-3', /--src-root/);
+  });
+}
+
+test('include errors identify the fragment containing a bad excerpt', () => {
+  const r = run('# Title\n:::include part.md\n', {
+    frontmatter: '', files: { 'part.md': ':::details Example\n' + excerpt('bad.kt:1-3') + ':::\n' },
+  });
+  failsWithoutOutput(r, 'part.md', 'bad.kt:1-3', /--src-root/);
+});
+
+for (const [ref, files, reason] of [
+  ['missing.md', {}, /not found|ENOENT/i],
+  ['part.txt', { 'doc/part.txt': '## Section' }, /\.md file/i],
+  ['part.md', { 'doc/part.md': '---\r\ntitle: Part\r\n---\r\n## Heading' }, /frontmatter/i],
+  ['report.md', {}, /cycle|circular/i],
+  ['part.md', { 'doc/part.md': ':::include report.md' }, /cycle|circular/i],
+  ['../doc-other/out.md', { 'doc-other/out.md': '## Not allowed' }, /outside/i],
+]) {
+  test(`include rejects ${ref} (${reason})`, () => {
+    const r = run(`:::include ${ref}\n`, { mdName: 'doc/report.md', files });
+    failsWithoutOutput(r, 'report.md', ref, reason);
+  });
+}
+
+for (const kind of ['excerpt', 'include']) {
+  test(`${kind} refuses to overwrite a referenced file with the output`, () => {
+    const body = kind === 'excerpt' ? excerpt('a.md:1-1') : ':::include src/a.md\n';
+    const r = run(body, {
+      frontmatter: SRC_META, files: { 'src/a.md': 'original' },
+      args: (input, output, dir) => [input, path.join(dir, 'src/a.md')],
+    });
+    failsWithoutOutput(r, 'report.md', 'a.md', /output/i);
+    assert.equal(fs.readFileSync(path.join(r.dir, 'src/a.md'), 'utf8'), 'original');
+  });
+
+  test(`${kind} rejects a symlink pointing outside its root`, () => {
+    const body = kind === 'excerpt' ? excerpt('link.md:1-1') : ':::include link.md\n';
+    const r = run(body, {
+      mdName: 'doc/report.md', frontmatter: SRC_META, files: { 'outside.md': 'secret', 'doc/src/a': '' },
+      args: (input, output, dir) => {
+        const link = kind === 'excerpt' ? 'doc/src/link.md' : 'doc/link.md';
+        fs.symlinkSync(path.join(dir, 'outside.md'), path.join(dir, link));
+        return [input, output];
+      },
+    });
+    failsWithoutOutput(r, 'report.md', 'link.md', /outside/i);
+  });
+}
+
 // ---------- legend callout ----------
 
 test('[LEGEND] renders its body as blocks in a quiet legend with no label', () => {
@@ -470,6 +715,170 @@ test('a matrix block embeds its JSON for the explorer and keeps it inert', () =>
   assert.match(TEMPLATE, /function initMatrix/);
   assert.match(TEMPLATE, /\.matrix\s*\{/);
   assert.match(TEMPLATE, /@media print[\s\S]*\.matrix\s*\{\s*display:\s*none/);
+});
+
+const MATRIX_BLOCK = '```matrix\nm.json\n```\n';
+
+test('matrix static tables group plain string columns and escape all text except code spans', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.columns.push({ id: 'c', title: '<C>', group: 'iOS', note: 'Use `x` & y' });
+  Object.assign(data.ui, { staticTitle: 'Print <all>', libLabel: 'SDK', whyLabel: 'Reason' });
+  data.cells.a.s401[0].why = 'not inferred';
+  data.cells.a.s401.push({
+    kind: 'BSOI', text: 'Retry', lib: { text: '`<default>`' }, inferred: true, why: 'Missing & `x`',
+  });
+  const r = run(MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  assert.equal(r.status, 0, r.stderr);
+  const copy = r.html.match(/<\/noscript><\/div><details class="details"><summary>Print &lt;all&gt;<\/summary>([\s\S]*?)<\/details>/);
+  assert.ok(copy, 'collapsed copy missing below explorer');
+  const tables = [...copy[1].matchAll(/<table>(.*?)<\/table>/gs)].map(m => m[1]);
+  assert.equal(tables.length, 2);
+  assert.match(copy[1], /iOS.*<table>.*repo-a.*<\/table>.*Android.*<table>.*repo-b/s);
+  assert.match(tables[0], /<th>Status<\/th><th>repo-a<\/th><th>&lt;C&gt;<\/th>/);
+  assert.ok(tables[0].includes('<td>401</td><td><strong>CSL</strong>: Logs out on <code>401</code> &lt;/script&gt;&lt;b&gt;x&lt;/b&gt; $&amp; done<br><strong>BSOI</strong>: Retry <em>SDK: <code>&lt;default&gt;</code></em> <em>Reason: Missing &amp; <code>x</code></em></td><td>—</td>'));
+  assert.doesNotMatch(copy[1], /not inferred|<script|<b>/);
+  assert.match(copy[1], /&lt;C&gt;: Use <code>x<\/code> &amp; y/);
+  assert.match(tables[1], /<td>401<\/td><td>—<\/td><\/tr><tr><td>503<\/td><td>—<\/td>/);
+});
+
+test('matrix static false suppresses only that copy, leaving both explorers intact', () => {
+  const off = { ...JSON.parse(MATRIX_FIXTURE), static: false, ui: { staticTitle: 'Hidden title' } };
+  const r = run(MATRIX_BLOCK + '\n```matrix\noff.json\n```\n', {
+    files: { 'm.json': MATRIX_FIXTURE, 'off.json': JSON.stringify(off) },
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const a = article(r.html);
+  assert.equal((a.match(/class="matrix"/g) || []).length, 2);
+  assert.equal((a.match(/<details class="details">/g) || []).length, 1);
+  assert.match(a, /<summary>Static tables<\/summary>/);
+  assert.doesNotMatch(a, /<summary>Hidden title/);
+});
+
+test('matrix language objects resolve exact, primary and first values for each Markdown language', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { en: 'Unauthorized', zh: '未授权' };
+  data.columns[0] = { id: 'a', title: { fr: 'Premier', de: 'Erste' }, short: { en: 'A', zh: '甲' },
+    group: { en: 'Phones', zh: '手机' }, note: { en: 'Note', zh: '备注' } };
+  data.kinds[0].label = { en: 'Client', zh: '客户端' };
+  data.cells.a.s401[0] = { kind: 'CSL', text: { en: 'Sign out', zh: '退出', 'zh-CN': '登出' },
+    lib: { text: { en: 'Retry', zh: '重试' } }, inferred: true, why: { en: 'Unknown', zh: '未知' } };
+  data.ui = { staticTitle: { en: 'Print', zh: '打印' }, libLabel: { zh: '库' }, whyLabel: { zh: '原因' },
+    noscript: { en: 'Offline', zh: '离线' }, rows: { zh: '状态' }, search: { en: 'Find', zh: '查找' } };
+  const r = run(MATRIX_BLOCK, {
+    files: { 'm.json': JSON.stringify(data), 'zh.md': ZH_MD + '\n' + MATRIX_BLOCK },
+    args: (input, output, dir) => [input, path.join(dir, 'zh.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const copies = [...r.html.matchAll(/<noscript>(.*?)<\/noscript><\/div><details class="details">(.*?)<\/details>/gs)];
+  assert.equal(copies.length, 2);
+  assert.match(copies[0][1], /Offline/);
+  assert.match(copies[0][2], /Print.*Phones.*Premier.*Unauthorized.*Client.*Sign out.*Retry.*Unknown.*Note/s);
+  assert.match(copies[1][1], /离线/);
+  assert.match(copies[1][2], /打印.*手机.*状态.*Premier.*未授权.*客户端.*登出.*库: 重试.*原因: 未知.*备注/s);
+  assert.doesNotMatch(copies[1][2], /Sign out|退出|\[object Object\]/);
+  const single = run('## 中文\n\n' + MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  assert.equal(single.status, 0, single.stderr);
+  assert.match(article(single.html), /<summary>打印<\/summary>.*登出/s);
+});
+
+test('a single matrix localizes explorer fields without translating ids or evidence', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.static = false;
+  data.columns[0].short = { en: 'A', zh: '甲' };
+  data.ui.search = { en: 'Find', zh: '查找' };
+  data.cells.a.s401[0].text = { en: 'Sign out', zh: '退出', 'zh-CN': '登出' };
+  data.cells.a.s401[0].lib = { text: { en: 'Retry', zh: '重试' } };
+  const render = () => run('## 中文\n\n' + MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+  const r = render();
+  assert.equal(r.status, 0, r.stderr);
+  const local = JSON.parse(r.html.match(/class="matrix__data">(.*?)<\/script>/s)[1]);
+  assert.equal(local.columns[0].short, '甲');
+  assert.equal(local.ui.search, '查找');
+  assert.deepEqual(local.cells.a.s401[0], { ...data.cells.a.s401[0], text: '登出', lib: { text: '重试' } });
+  data.cells.a.s401[0].lib.text = { en: 'Retry', zh: 1 };
+  assert.match(render().stderr, /matrix.*lib/i);
+  data.cells.a.s401[0].text = {};
+  assert.match(render().stderr, /matrix.*has no "text"/i);
+});
+
+test('matrix translations reject malformed values with the field path before writing HTML', () => {
+  const cases = [
+    ['rows[0].label', {}, d => d.rows[0]],
+    ['columns[0].title', { en: 1 }, d => d.columns[0]],
+    ['columns[0].short', [], d => d.columns[0]],
+    ['columns[0].group', null, d => d.columns[0]],
+    ['columns[0].note', false, d => d.columns[0]],
+    ['kinds[0].label', {}, d => d.kinds[0]],
+    ['kinds[0].label', { en: 1 }, d => d.kinds[0]],
+    ['kinds[0].short', { en: 'A', zh: [] }, d => d.kinds[0]],
+    ['cells.a.s401[0].text', [1], d => d.cells.a.s401[0]],
+    ['cells.a.s401[0].lib.text', {}, d => (d.cells.a.s401[0].lib = {})],
+    ['cells.a.s401[0].why', { en: { x: 1 } }, d => d.cells.a.s401[0]],
+    ['ui.search', ['Search'], d => d.ui],
+    ['ui.staticTitle', { en: null }, d => d.ui],
+  ];
+  for (const [field, value, parent] of cases) {
+    const data = JSON.parse(MATRIX_FIXTURE);
+    parent(data)[field.split('.').at(-1)] = value;
+    const r = run(MATRIX_BLOCK, { files: { 'm.json': JSON.stringify(data) } });
+    assert.notEqual(r.status, 0, field);
+    assert.ok(r.stderr.includes(`matrix m.json: ${field}`), r.stderr);
+    assert.ok(!fs.existsSync(r.output), field);
+  }
+});
+
+test('matrix translations match full and primary language tags case-insensitively', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { fr: 'First', ZH: 'Primary', 'zh-CN': 'Exact' };
+  data.columns[0].title = { fr: 'First', ZH: 'Primary' };
+  data.ui.staticTitle = { en: 'Print', 'zh-cn': '精确' };
+  for (const lang of ['zh-cn', 'zh-CN']) {
+    const r = run(MATRIX_BLOCK, {
+      frontmatter: `---\ntitle: Fixture\nlang: ${lang}\n---\n`,
+      files: { 'm.json': JSON.stringify(data) },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    const local = JSON.parse(r.html.match(/class="matrix__data">(.*?)<\/script>/s)[1]);
+    assert.equal(local.rows[0].label, 'Exact');
+    assert.equal(local.columns[0].title, 'Primary');
+    assert.match(article(r.html), /<summary>精确<\/summary>.*<th>Primary<\/th>.*<td>Exact<\/td>/s);
+  }
+});
+
+test('matrix print styles let wide static tables wrap instead of clipping columns', () => {
+  const r = run(MATRIX_BLOCK, { files: { 'm.json': MATRIX_FIXTURE } });
+  assert.equal(r.status, 0, r.stderr);
+  const print = r.html.match(/@media print\s*\{(.*?)\n\}/s)[1];
+  assert.match(print, /\.table-wrap\s*\{[^}]*overflow:\s*visible/);
+  assert.match(print, /:is\(th, td\)\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(print, /td:first-child code\s*\{[^}]*white-space:\s*normal/);
+});
+
+test('each language pane embeds its own localized matrix from the same file', () => {
+  const data = JSON.parse(MATRIX_FIXTURE);
+  data.rows[0].label = { en: 'Unauthorized', zh: '未授权' };
+  data.cells.a.s503[0].text = { en: 'Offline', zh: '离线', 'zh-cn': '未联网' };
+  data.ui.search = { en: 'Find', zh: '查找' };
+  const r = run(MATRIX_BLOCK, {
+    files: { 'm.json': JSON.stringify(data), 'zh.md': ZH_MD + '\n' + MATRIX_BLOCK },
+    args: (input, output, dir) => [input, path.join(dir, 'zh.md'), output],
+  });
+  assert.equal(r.status, 0, r.stderr);
+  const panes = article(r.html).split('<div class="lang-pane" data-lang="').slice(1);
+  assert.equal(panes.length, 2);
+  for (const [index, [lang, label, text, search]] of [
+    ['en', 'Unauthorized', 'Offline', 'Find'], ['zh-CN', '未授权', '未联网', '查找'],
+  ].entries()) {
+    assert.ok(panes[index].startsWith(`${lang}"`));
+    const scripts = [...panes[index].matchAll(/<div class="matrix" data-matrix><script type="application\/json" class="matrix__data">(.*?)<\/script>/gs)];
+    assert.equal(scripts.length, 1, lang);
+    assert.doesNotMatch(scripts[0][1], /</);
+    const expected = JSON.parse(MATRIX_FIXTURE);
+    expected.rows[0].label = label;
+    expected.cells.a.s503[0].text = text;
+    expected.ui.search = search;
+    assert.deepEqual(JSON.parse(scripts[0][1]), expected);
+  }
 });
 
 test('a matrix block with a missing file, bad JSON or an unknown kind fails with a message', () => {
