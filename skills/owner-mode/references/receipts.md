@@ -3,7 +3,7 @@
 派单返回后按完整 ID 核实工作目录和状态。
 如果发出请求后中断，按时间、意图、标签和目录在原平台查找；不能唯一确认就停在待核实。
 
-每份报告从本票工作树记录，按 `<票号>-<用途>-r<轮次>` 给新名字，例如 `10-review-r2`；同轮的补充报告和终审加说明，如 `10-review-r2-final`：
+每份报告从本票工作树记录，按 `<票号>-<用途>-r<轮次>` 给新名字，例如 `10-review-r2`；同轮的补充报告和终审加说明，如 `10-review-r2-final`，说明里不再出现 `-r<数字>`：
 
 ```sh
 python3 "$skill/scripts/batch.py" record "$batch" --task "$id" --name "$name" --source "$raw" --expected-head "$sha"
