@@ -452,6 +452,19 @@ class OwnerTest(unittest.TestCase):
         self.assertNotIn('票 APP-124：', shown)
         self.assertIn('票 APP-123：', shown)
 
+    def test_purposes_may_be_words_in_any_script(self):
+        record, budget, _, ticket, agrees = self.rounds()
+        budget('T01', '--rounds', '1')
+        for name in ('T01-implementation-r1', 'T01-评审-r1', 'T01-返工-r2'):
+            record(name, task=name)
+        shown = record('T01-复审-r2', task='other')
+        agrees('T01', shown)
+        self.assertIn('第 2 轮，已返工 1 轮，预算 1 轮已用完', shown)
+        self.assertIn('implementation 1、复审 1、评审 1、返工 1', ticket('T01'))
+        # 首字符仍不能是数字。
+        record('T02-2nd-r1')
+        self.assertNotIn('票 T02：', self.call(sys.executable, TOOLS / 'batch.py', 'show', 'one'))
+
     def test_budgets_are_kept_per_ticket(self):
         record, budget, _, ticket, agrees = self.rounds()
         budget('T01', '--rounds', '1')
@@ -470,18 +483,24 @@ class OwnerTest(unittest.TestCase):
         shown = record('T03-review-r1')
         agrees('T03', shown)
         self.assertIn('预算 0 轮已用完', shown)
-        # 范围变更：从 r4 起重算，旧收据不改名。
+        # 范围变更：r4 评审后改目标，新范围的首次交付 r5 不算返工，旧收据不改名。
         for number in range(1, 5):
             record(f'T04-implementation-r{number}')
+            record(f'T04-review-r{number}')
         self.assertIn('默认预算已用完', ticket('T04'))
-        self.assertIn('自 r4 起算', budget('T04', '--rounds', '3', '--since', 'r4'))
-        self.assertIn('第 4 轮，未返工（自 r4 起算），预算 3 轮，还剩 3 轮', ticket('T04'))
-        shown = record('T04-implementation-r5')
+        self.assertIn('自 r5 起算', budget('T04', '--rounds', '3', '--since', 'r5'))
+        self.assertEqual(record('T04-implementation-r5'), '')
+        self.assertIn('票 T04：第 5 轮，未返工（自 r5 起算），预算 3 轮，还剩 3 轮', ticket('T04'))
+        record('T04-review-r5')
+        shown = record('T04-implementation-r6')
         agrees('T04', shown)
-        self.assertIn('已返工 1 轮（自 r4 起算），预算 3 轮，还剩 2 轮', shown)
+        self.assertIn('第 6 轮，已返工 1 轮（自 r5 起算），预算 3 轮，还剩 2 轮', shown)
         # 只改轮数时沿用原起点。
         budget('T04', '--rounds', '1')
-        self.assertIn('自 r4 起算），预算 1 轮已用完', ticket('T04'))
+        self.assertIn('自 r5 起算），预算 1 轮已用完', ticket('T04'))
+        # 登记了预算还没有收据的票，交接时 show 也列出。
+        budget('T05', '--rounds', '2')
+        self.assertEqual(ticket('T05'), '票 T05：还没有可统计的收据，预算 2 轮')
 
     def test_rounds_skip_names_that_do_not_follow_the_convention(self):
         record, _, show, ticket, _ = self.rounds()

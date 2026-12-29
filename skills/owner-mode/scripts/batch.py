@@ -137,7 +137,7 @@ def receipts(current):
 
 
 CONVENTION = '<票号>-<用途>-r<轮次>'
-ROUND = re.compile(r'(?P<ticket>.+)-(?P<purpose>[A-Za-z][A-Za-z0-9_]*)-r(?P<round>[1-9][0-9]*)(?:[-.].*)?')
+ROUND = re.compile(r'(?P<ticket>.+)-(?P<purpose>[^\W\d]\w*)-r(?P<round>[1-9][0-9]*)(?:[-.].*)?')
 BUDGETS = 'budget.tsv'
 STOP = '复审仍有阻断就不再派返工：先请评审判断方案是否该换；任务书已授权移出的按授权缩减范围，否则把缩范围、换方案、加轮的后果和建议交负责人选'
 STALL = '同一共因在相邻两轮评审都出新阻断，或阻断数不降，就停止逐个修补，回到方案层面或交负责人'
@@ -188,6 +188,11 @@ def status(rows, setting):
     return text + ('，' + tail if tail else ''), done > 0 or spent
 
 
+def pending(ticket, setting):
+    rounds, since = setting
+    return f"票 {ticket}：还没有可统计的收据，预算 {rounds} 轮{f'，自 r{since} 起算' if since > 1 else ''}"
+
+
 def round_value(text):
     text = text[1:] if text.startswith('r') else text
     if not text.isdigit() or int(text) < 1:
@@ -223,6 +228,9 @@ def show(platform, root, current):
             purposes[purpose] = purposes.get(purpose, 0) + 1
         counts = '、'.join(f'{purpose} {count}' for purpose, count in sorted(purposes.items()))
         print(f'票 {ticket}：{status(rows, settings.get(ticket))[0]}（{counts}）')
+    for ticket, setting in settings.items():
+        if ticket not in found:
+            print(pending(ticket, setting))
     if clash:
         print(f"票号 {'、'.join(clash)} 互为前缀，分不清票号和用途，不计轮次：{'、'.join(unclear)}")
     if loose and (found or clash):
@@ -328,7 +336,7 @@ def main():
         if args.ticket in found:
             print(f'票 {args.ticket}：{status(found[args.ticket], (args.rounds, since))[0]}')
         else:
-            print(f"票 {args.ticket}：还没有可统计的收据，预算 {args.rounds} 轮{f'，自 r{since} 起算' if since > 1 else ''}")
+            print(pending(args.ticket, (args.rounds, since)))
     if args.command == 'record':
         git('check-ignore', '-q', '--', str(current), cwd=root)
         work = git('rev-parse', '--show-toplevel')
