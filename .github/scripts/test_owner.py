@@ -380,6 +380,62 @@ class OwnerTest(unittest.TestCase):
         self.assertNotIn('前提', self.call(*batch, 'record', 'one', '--name', 'r1', '--task', 'a', '--source', report))
         self.assertIn('收据 r1：a ', self.call(*batch, 'show', 'one'))
 
+    def test_rounds_are_counted_per_ticket(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'paseo')
+        report = self.home / 'result.md'
+        report.write_text('report')
+
+        def record(name, task, *extra):
+            return self.call(*batch, 'record', 'one', '--name', name, '--task', task, '--source', report, *extra)
+
+        def ticket(number, *extra):
+            return next(row for row in self.call(*batch, 'show', 'one', *extra).splitlines()
+                        if row.startswith(f'票 {number}：'))
+
+        # 首轮不提示；评审换了会话也按票数轮次，不按任务。
+        self.assertNotIn('轮', record('7-implementation-r1', 'impl'))
+        self.assertNotIn('轮', record('7-review-r1', 'rev-1'))
+        shown = record('7-implementation-r2', 'impl')
+        self.assertIn('票 7 到第 2 轮，已返工 1 轮', shown)
+        self.assertNotIn('份报告', shown)
+        self.assertNotIn('预算', record('7-review-r2', 'rev-2'))
+        # 默认预算：2 轮到 L1/L2 上限，3 轮到 L3/L4 上限。
+        shown = record('7-implementation-r3', 'impl')
+        self.assertIn('已返工 2 轮', shown)
+        self.assertIn('L1/L2 默认 2 轮已用完', shown)
+        self.assertIn('L3/L4 还可返工 1 轮', shown)
+        self.assertIn('第 3 轮，已返工 2 轮，L1/L2 默认 2 轮已用完', ticket(7))
+        record('7-review-r3', 'rev-2')
+        shown = record('7-implementation-r4', 'impl')
+        self.assertIn('返工预算已用完', shown)
+        self.assertIn('交负责人', shown)
+        self.assertNotIn('L3/L4 还可', shown)
+        # 任务书另定的预算优先。
+        self.assertIn('预算 5 轮', ticket(7, '--budget', '5'))
+        self.assertNotIn('用完', ticket(7, '--budget', '5'))
+        self.assertIn('返工预算已用完', record('7-accept-r4', 'acc', '--budget', '3'))
+        self.assertIn('第 4 轮，已返工 3 轮', ticket(7))
+        self.assertIn('accept 1、implementation 4、review 3', ticket(7))
+        # 另一张票互不影响；只有首轮时不算返工。
+        record('8-implementation-r1', 'impl')
+        self.assertIn('第 1 轮，未返工', ticket(8))
+
+    def test_rounds_skip_names_that_do_not_follow_the_convention(self):
+        batch = (sys.executable, TOOLS / 'batch.py')
+        self.call(*batch, 'start', 'one', '--platform', 'paseo')
+        report = self.home / 'result.md'
+        report.write_text('report')
+        for name in ('9-implementation-r1.txt', '9-accept-r2-supplement', '9-fixture-fix', 'review-r5'):
+            self.call(*batch, 'record', 'one', '--name', name, '--task', 'a', '--source', report)
+        shown = self.call(*batch, 'show', 'one')
+        self.assertIn('票 9：第 2 轮，已返工 1 轮', shown)
+        self.assertIn('不计轮次：9-fixture-fix、review-r5', shown)
+        # 不合约定的名字照旧按任务提示收了几份。
+        shown = self.call(*batch, 'record', 'one', '--name', 'loose', '--task', 'a', '--source', report)
+        self.assertIn('第 5 份', shown)
+        self.assertNotIn('票 9', shown)
+
     def test_submodule_worktree_uses_the_batch_of_its_repository(self):
         batch = (sys.executable, TOOLS / 'batch.py')
         source, work = self.home / 'source', self.home / 'module-ticket'

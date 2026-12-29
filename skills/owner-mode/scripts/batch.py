@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -135,7 +136,44 @@ def receipts(current):
     return saved
 
 
-def show(platform, root, current):
+ROUND = re.compile(r'(?P<ticket>[^-]+)-(?P<purpose>.+?)-r(?P<round>[1-9][0-9]*)(?=$|[-.])')
+STOP = '复审仍有阻断就不再派返工，先请评审判断方案是否该换，再交负责人在缩范围、换方案、加轮中选择'
+
+
+def tickets(names):
+    """按收据名 <票号>-<用途>-r<轮次> 归票；首次实现是 r1，第 k 次返工及其复审、验收是 r(k+1)。"""
+    found, loose = {}, []
+    for name in names:
+        match = ROUND.match(name)
+        if match:
+            found.setdefault(match['ticket'], []).append((match['purpose'], int(match['round'])))
+        else:
+            loose.append(name)
+    return found, loose
+
+
+def progress(rows, budget):
+    """到第几轮、返工了几轮，以及离预算还有多远。"""
+    top = max(number for _, number in rows)
+    done = top - 1
+    if budget is not None:
+        state = f'预算 {budget} 轮' + (f'，返工预算已用完：{STOP}' if done >= budget else '')
+    elif done >= 3:
+        state = f'返工预算已用完（默认 L1/L2 2 轮、L3/L4 3 轮）：{STOP}'
+    elif done == 2:
+        state = 'L1/L2 默认 2 轮已用完，复审仍有阻断就交负责人；L3/L4 还可返工 1 轮'
+    else:
+        state = ''
+    return top, done, state
+
+
+def budget_value(text):
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError('需要非负整数')
+    return int(text)
+
+
+def show(platform, root, current, budget=None):
     """状态现查现列，不靠人抄；手写的看板只标出多久没改。"""
     board = current / 'board.md'
     age = f'{(time.time() - board.stat().st_mtime) / 3600:.1f} 小时前改过' if board.exists() else '还没写'
@@ -143,6 +181,17 @@ def show(platform, root, current):
     saved = receipts(current)
     for name, entry in saved.items():
         print(f"收据 {name}：{entry['task']} {entry['branch']}@{entry['head'][:7]}")
+    found, loose = tickets(saved)
+    for ticket, rows in found.items():
+        top, done, state = progress(rows, budget)
+        purposes = {}
+        for purpose, _ in rows:
+            purposes[purpose] = purposes.get(purpose, 0) + 1
+        counts = '、'.join(f'{purpose} {count}' for purpose, count in sorted(purposes.items()))
+        rework = f'已返工 {done} 轮' if done else '未返工'
+        print(f"票 {ticket}：第 {top} 轮，{rework}{'，' + state if state else ''}（{counts}）")
+    if loose and found:
+        print(f"未按 <票号>-<用途>-r<轮次> 命名，不计轮次：{'、'.join(loose)}")
     if platform != 'rex':
         return
 
@@ -190,7 +239,11 @@ def main():
     record.add_argument('--name', type=component, required=True)
     record.add_argument('--source', type=Path, help='rex 批次省略时按任务 ID 向 rex-pack 取本轮报告')
     record.add_argument('--expected-head')
-    for command in (start, commands.add_parser('show'), record):
+    shown = commands.add_parser('show')
+    for command in (shown, record):
+        command.add_argument('--budget', type=budget_value,
+                             help='任务书定的返工轮数上限；省略时按 L1/L2 2 轮、L3/L4 3 轮提示')
+    for command in (start, shown, record):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
     if args.repo:
@@ -228,7 +281,7 @@ def main():
         sys.exit('批次绑定冲突或损坏，请核对原任务')
     print(platform, current)
     if args.command == 'show':
-        show(platform, root, current)
+        show(platform, root, current, args.budget)
     if args.command == 'record':
         git('check-ignore', '-q', '--', str(current), cwd=root)
         work = git('rev-parse', '--show-toplevel')
@@ -243,7 +296,6 @@ def main():
             sys.exit('paseo 批次需要 --source')
         if not raw.strip() or not args.task.strip():
             sys.exit('缺少原始报告或任务 ID')
-        count = 1 + sum(entry['task'] == args.task for entry in receipts(current).values())
         entry = dict(platform=platform, task=args.task, cwd=work, branch=git('branch', '--show-current'),
                      head=head, **origin, raw=raw)
         with (current / (args.name + '.json')).open('x', encoding='utf-8') as output:
@@ -253,6 +305,15 @@ def main():
             print('本轮改动:', '未知，请自己核对差异' if files is None else ', '.join(files) or '无')
         if 'round' in entry:
             close_pane(args.task, entry['round'])
+        saved = receipts(current)
+        match = ROUND.match(args.name)
+        if match:
+            top, done, state = progress(tickets(saved)[0][match['ticket']], args.budget)
+            if done:
+                print(f"票 {match['ticket']} 到第 {top} 轮，已返工 {done} 轮。" + (
+                    state or '同一共因连续两轮仍出新阻断或阻断数不降，就停止逐个修补，回到方案层面或交负责人。'))
+            return
+        count = sum(entry['task'] == args.task for entry in saved.values())
         if count > 1:
             print(f'这是该任务收下的第 {count} 份报告。还没收拢就先查历次修复共同依赖的前提，再决定改设计、换人或按授权拆出。')
 
