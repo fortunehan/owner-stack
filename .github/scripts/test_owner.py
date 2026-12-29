@@ -380,61 +380,128 @@ class OwnerTest(unittest.TestCase):
         self.assertNotIn('前提', self.call(*batch, 'record', 'one', '--name', 'r1', '--task', 'a', '--source', report))
         self.assertIn('收据 r1：a ', self.call(*batch, 'show', 'one'))
 
-    def test_rounds_are_counted_per_ticket(self):
+    def rounds(self):
+        """开一个 paseo 批次，返回收报告、改预算和读票行的三个函数。"""
         batch = (sys.executable, TOOLS / 'batch.py')
         self.call(*batch, 'start', 'one', '--platform', 'paseo')
         report = self.home / 'result.md'
         report.write_text('report')
 
-        def record(name, task, *extra):
-            return self.call(*batch, 'record', 'one', '--name', name, '--task', task, '--source', report, *extra)
+        def record(name, task='a'):
+            shown = self.call(*batch, 'record', 'one', '--name', name, '--task', task, '--source', report)
+            return '\n'.join(shown.splitlines()[1:])
 
-        def ticket(number, *extra):
-            return next(row for row in self.call(*batch, 'show', 'one', *extra).splitlines()
-                        if row.startswith(f'票 {number}：'))
+        def budget(ticket, *extra, ok=True):
+            return self.call(*batch, 'budget', 'one', '--ticket', ticket, *extra, ok=ok)
 
+        def show():
+            return self.call(*batch, 'show', 'one')
+
+        def ticket(number):
+            return next(row for row in show().splitlines() if row.startswith(f'票 {number}：'))
+
+        def agrees(number, recorded):
+            # record 的提示和续批 show 的票行是同一句话。
+            self.assertTrue(recorded.startswith(f'票 {number}：'), recorded)
+            self.assertTrue(ticket(number).startswith(recorded), (recorded, ticket(number)))
+        return record, budget, show, ticket, agrees
+
+    def test_rounds_are_counted_per_ticket(self):
+        record, _, _, ticket, agrees = self.rounds()
         # 首轮不提示；评审换了会话也按票数轮次，不按任务。
-        self.assertNotIn('轮', record('7-implementation-r1', 'impl'))
-        self.assertNotIn('轮', record('7-review-r1', 'rev-1'))
+        self.assertEqual(record('7-implementation-r1', 'impl'), '')
+        self.assertEqual(record('7-review-r1', 'rev-1'), '')
         shown = record('7-implementation-r2', 'impl')
-        self.assertIn('票 7 到第 2 轮，已返工 1 轮', shown)
+        agrees(7, shown)
+        self.assertIn('第 2 轮，已返工 1 轮', shown)
+        self.assertIn('相邻两轮评审', shown)
         self.assertNotIn('份报告', shown)
-        self.assertNotIn('预算', record('7-review-r2', 'rev-2'))
-        # 默认预算：2 轮到 L1/L2 上限，3 轮到 L3/L4 上限。
+        # 默认预算：已返工 2 轮到 L1/L2 上限，3 轮到 L3/L4 上限；处置文案相同。
         shown = record('7-implementation-r3', 'impl')
-        self.assertIn('已返工 2 轮', shown)
+        agrees(7, shown)
         self.assertIn('L1/L2 默认 2 轮已用完', shown)
-        self.assertIn('L3/L4 还可返工 1 轮', shown)
-        self.assertIn('第 3 轮，已返工 2 轮，L1/L2 默认 2 轮已用完', ticket(7))
+        self.assertIn('先请评审判断方案是否该换', shown)
+        self.assertIn('按授权缩减范围', shown)
+        self.assertIn('L3/L4 还剩 1 轮', shown)
+        self.assertIn('相邻两轮评审', shown)
         record('7-review-r3', 'rev-2')
         shown = record('7-implementation-r4', 'impl')
-        self.assertIn('返工预算已用完', shown)
-        self.assertIn('交负责人', shown)
-        self.assertNotIn('L3/L4 还可', shown)
-        # 任务书另定的预算优先。
-        self.assertIn('预算 5 轮', ticket(7, '--budget', '5'))
-        self.assertNotIn('用完', ticket(7, '--budget', '5'))
-        self.assertIn('返工预算已用完', record('7-accept-r4', 'acc', '--budget', '3'))
-        self.assertIn('第 4 轮，已返工 3 轮', ticket(7))
-        self.assertIn('accept 1、implementation 4、review 3', ticket(7))
-        # 另一张票互不影响；只有首轮时不算返工。
+        agrees(7, shown)
+        self.assertIn('默认预算已用完', shown)
+        self.assertIn('先请评审判断方案是否该换', shown)
+        self.assertIn('按授权缩减范围', shown)
+        self.assertNotIn('还剩', shown)
+        record('7-accept-r4', 'acc')
+        self.assertIn('accept 1、implementation 4、review 2', ticket(7))
         record('8-implementation-r1', 'impl')
         self.assertIn('第 1 轮，未返工', ticket(8))
 
+    def test_hyphenated_ticket_numbers_stay_whole(self):
+        record, _, show, ticket, agrees = self.rounds()
+        for number in range(1, 5):
+            record(f'APP-123-implementation-r{number}')
+        self.assertEqual(record('APP-124-implementation-r1'), '')
+        agrees('APP-124', '票 APP-124：第 1 轮，未返工')
+        self.assertIn('第 4 轮，已返工 3 轮', ticket('APP-123'))
+        self.assertNotIn('票 APP：', show())
+        # 一个票号是另一个加连字符的前缀时分不清用途，两张都不计，也不合票。
+        record('APP-124-pre-review-r1')
+        shown = show()
+        self.assertIn('分不清票号和用途，不计轮次', shown)
+        self.assertIn('APP-124-pre-review-r1', shown)
+        self.assertNotIn('票 APP-124：', shown)
+        self.assertIn('票 APP-123：', shown)
+
+    def test_budgets_are_kept_per_ticket(self):
+        record, budget, _, ticket, agrees = self.rounds()
+        budget('T01', '--rounds', '1')
+        budget('T02', '--rounds', '5')
+        budget('T03', '--rounds', '0')
+        budget('T01', '--rounds', 'x', ok=False)
+        for number in ('T01', 'T02'):
+            record(f'{number}-implementation-r1')
+            shown = record(f'{number}-implementation-r2')
+            agrees(number, shown)
+        self.assertIn('预算 1 轮已用完', ticket('T01'))
+        self.assertIn('先请评审判断方案是否该换', ticket('T01'))
+        self.assertIn('预算 5 轮，还剩 4 轮', ticket('T02'))
+        self.assertIn('相邻两轮评审', ticket('T02'))
+        # 零预算：首次交回的复审仍有阻断就交负责人。
+        shown = record('T03-review-r1')
+        agrees('T03', shown)
+        self.assertIn('预算 0 轮已用完', shown)
+        # 范围变更：从 r4 起重算，旧收据不改名。
+        for number in range(1, 5):
+            record(f'T04-implementation-r{number}')
+        self.assertIn('默认预算已用完', ticket('T04'))
+        self.assertIn('自 r4 起算', budget('T04', '--rounds', '3', '--since', 'r4'))
+        self.assertIn('第 4 轮，未返工（自 r4 起算），预算 3 轮，还剩 3 轮', ticket('T04'))
+        shown = record('T04-implementation-r5')
+        agrees('T04', shown)
+        self.assertIn('已返工 1 轮（自 r4 起算），预算 3 轮，还剩 2 轮', shown)
+        # 只改轮数时沿用原起点。
+        budget('T04', '--rounds', '1')
+        self.assertIn('自 r4 起算），预算 1 轮已用完', ticket('T04'))
+
     def test_rounds_skip_names_that_do_not_follow_the_convention(self):
-        batch = (sys.executable, TOOLS / 'batch.py')
-        self.call(*batch, 'start', 'one', '--platform', 'paseo')
-        report = self.home / 'result.md'
-        report.write_text('report')
-        for name in ('9-implementation-r1.txt', '9-accept-r2-supplement', '9-fixture-fix', 'review-r5'):
-            self.call(*batch, 'record', 'one', '--name', name, '--task', 'a', '--source', report)
-        shown = self.call(*batch, 'show', 'one')
-        self.assertIn('票 9：第 2 轮，已返工 1 轮', shown)
-        self.assertIn('不计轮次：9-fixture-fix、review-r5', shown)
+        record, _, show, ticket, _ = self.rounds()
+        # 全部不合约定时也说明无法统计。
+        for number in range(1, 3):
+            self.assertIn(f'第 {number} 份' if number > 1 else '', record(f'10-review-{number}-result'))
+        self.assertIn('无法按票统计轮次：10-review-1-result、10-review-2-result', show())
+        # 同轮的补充报告和 L4 终审用后缀，不算返工。
+        for name in ('9-implementation-r1.txt', '9-review-r1', '9-review-r1-final', '9-review-r1-2'):
+            record(name)
+        self.assertIn('票 9：第 1 轮，未返工', ticket(9))
+        record('9-accept-r2-supplement')
+        self.assertIn('票 9：第 2 轮，已返工 1 轮', ticket(9))
+        for name in ('9-fixture-fix', 'review-r5', 'APP-123-r1'):
+            record(name)
+        self.assertIn('不计轮次：10-review-1-result、10-review-2-result、9-fixture-fix、APP-123-r1、review-r5', show())
         # 不合约定的名字照旧按任务提示收了几份。
-        shown = self.call(*batch, 'record', 'one', '--name', 'loose', '--task', 'a', '--source', report)
-        self.assertIn('第 5 份', shown)
-        self.assertNotIn('票 9', shown)
+        shown = record('loose')
+        self.assertIn('第 11 份', shown)
+        self.assertNotIn('票 ', shown)
 
     def test_submodule_worktree_uses_the_batch_of_its_repository(self):
         batch = (sys.executable, TOOLS / 'batch.py')
