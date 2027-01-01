@@ -62,6 +62,36 @@ class OwnerTest(unittest.TestCase):
         log.write_text(json.dumps(entry))
         self.call(*check, profiles[1]['name'], ok=False)
 
+    def test_model_identity(self):
+        script = runpy.run_path(str(TOOLS / 'check_models.py'))
+        identity, check = script['identity'], script['check']
+        same = [
+            ('claude-sonnet-5-6', 'magpie/copilot/claude-sonnet-5.6', 'claude-sonnet-5-6[1m]',
+             'claude-sonnet-5-6-20261224'),
+            ('claude-opus-6', 'magpie/copilot/claude-opus-6'),
+            ('magpie/auto/gpt-6.2-sol', 'magpie/copilot/gpt-6.2-sol', 'gpt-6.2-sol-2026-11-05'),
+            ('gpt-6.3-astra', 'openai-codex/gpt-6.3-astra'),
+            ('magpie/openrouter/deepseek/deepseek-v4.1-flash-1017',
+             'magpie/openrouter/deepseek/deepseek-v4.1-flash-1214'),
+        ]
+        for spellings in same:
+            self.assertEqual(len({identity(model) for model in spellings}), 1, spellings)
+        distinct = ['claude-sonnet-5-5', 'claude-sonnet-5-6', 'claude-sonnet-6', 'claude-opus-5-6',
+                    'gpt-6.2-sol', 'gpt-6.3-astra', 'magpie/openrouter/deepseek/deepseek-v4.1-flash-1214']
+        self.assertEqual(len({identity(model) for model in distinct}), len(distinct))
+        for model in ['', None, 5, 'default', 'opus', 'sonnet[1m]', 'magpie/unknown', '待核实']:
+            with self.assertRaises(ValueError) as raised:
+                identity(model)
+            self.assertIn(repr(model), str(raised.exception))
+        profiles = [
+            dict(id='1', name='A Worker - S', provider='claude', model='claude-sonnet-5-6'),
+            dict(id='2', name='P Reviewer - S', provider='pi', model='magpie/copilot/claude-sonnet-5.6'),
+            dict(id='3', name='A Reviewer - O', provider='claude', model='claude-opus-5-6'),
+        ]
+        with self.assertRaisesRegex(ValueError, '冲突'):
+            check(profiles, 'A Worker - S', 'P Reviewer - S')
+        self.assertEqual(check(profiles, 'A Worker - S', 'A Reviewer - O')['Reviewer']['identity'], 'opus-5.6')
+
     def test_missing(self):
         self.stub('sleep', 'exit 0')
         self.stub('paseo', '''if [ "$1" = permit ]; then echo '[]'; else
