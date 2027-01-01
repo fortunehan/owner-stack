@@ -2,25 +2,22 @@
 import argparse
 import json
 import os
+import re
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("PASEO_HOME") or "~/.paseo").expanduser() / "config.json"
-ALIASES = {
-    "claude-sonnet-5-5": "sonnet-5.5",
-    "magpie/copilot/claude-sonnet-5.5": "sonnet-5.5",
-    "claude-opus-5-5": "opus-5.5",
-    "magpie/auto/gpt-6.2-sol": "gpt-6.2-sol",
-    "magpie/copilot/gpt-6.2-sol": "gpt-6.2-sol",
-    "magpie/openrouter/deepseek/deepseek-v4.1-flash-1017": "deepseek-v4.1-flash-1017",
-    "gpt-6.3-astra": "gpt-6.3-astra",
-}
 
 
 def identity(model):
-    key = model.lower().removeprefix("openai-codex/")
-    if key not in ALIASES:
-        raise ValueError(f"未识别的模型 {model}，核实别名后再派单")
-    return ALIASES[key]
+    if not isinstance(model, str):
+        raise ValueError(f"无法识别模型 {model!r}：model 不是字符串，核实后再派单")
+    # Drop the channel, context suffix and build date; "5-5" and "5.5" are one version.
+    name = re.sub(r"\[[^\]]*\]$", "", model.lower().rpartition("/")[2])
+    name = re.sub(r"-(\d{4}-\d\d-\d\d|\d{4,})$", "", name)
+    name = re.sub(r"(?<=\d)-(?=\d)", ".", name).removeprefix("claude-")
+    if not re.fullmatch(r"(?=.*[a-z])(?=.*\d)[a-z0-9.-]+", name):
+        raise ValueError(f"无法识别模型 {model!r}：推导不出明确的系列和版本，核实后再派单")
+    return name
 
 
 def check(profiles, worker, reviewer, validator=None, implemented=()):
