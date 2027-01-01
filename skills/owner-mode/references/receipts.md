@@ -3,14 +3,14 @@
 派单返回后按完整 ID 核实工作目录和状态。
 如果发出请求后中断，按时间、意图、标签和目录在原平台查找；不能唯一确认就停在待核实。
 
-每轮只收一份报告，从本票工作树记录并给新名字，例如 `10-review-2-result`：
+每份报告从本票工作树记录，按 `<票号>-<用途>-r<轮次>` 给新名字，例如 `10-review-r2`；同轮的补充报告和终审加说明，如 `10-review-r2-final`，说明里不再出现 `-r<数字>`：
 
 ```sh
 python3 "$skill/scripts/batch.py" record "$batch" --task "$id" --name "$name" --source "$raw" --expected-head "$sha"
 ```
 
 Rex 批次收报告时省略 `--source`：脚本按 `$id` 向 `rex-pack` 取本轮状态和原文，未完成、不在本票工作树或已收过的一轮都会拒收。
-这里的一轮按 `rex-pack status` 的 `job.command_id` 认，每次 `launch` 或开新回合的 `send` 各有一个，记在收据的 `round`。
+这里的一轮是 Rex 的原生回合，按 `rex-pack status` 的 `job.command_id` 认，每次 `launch` 或开新回合的 `send` 各有一个，记在收据的 `round`；它只用来防重收，票的轮次仍看收据名。
 派单响应、等待结果和状态都留在 `rex-pack` 里，不另存。
 收据的 `changed` 列出这一轮开始以来变动的文件，含未提交和新建的；只读的评审和验收应当是“无”，“未知”就自己核对差异。
 同一工作树里有别人同时写时，这份清单分不出是谁写的；子模块里未提交的内容也不在其中。

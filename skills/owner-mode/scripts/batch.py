@@ -2,6 +2,7 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -135,6 +136,82 @@ def receipts(current):
     return saved
 
 
+CONVENTION = '<票号>-<用途>-r<轮次>'
+ROUND = re.compile(r'(?P<ticket>.+)-(?P<purpose>[^\W\d]\w*)-r(?P<round>[1-9][0-9]*)(?:[-.].*)?')
+BUDGETS = 'budget.tsv'
+STOP = '复审仍有阻断就不再派返工：先请评审判断方案是否该换；任务书已授权移出的按授权缩减范围，否则把缩范围、换方案、加轮的后果和建议交负责人选'
+STALL = '同一共因在相邻两轮评审都出新阻断，或阻断数不降，就停止逐个修补，回到方案层面或交负责人'
+
+
+def tickets(names):
+    """按收据名归票：用途是 -r<轮次> 前那一个词，其前全是票号；轮次后的 -说明 或 .扩展名 不另算一轮。"""
+    found, loose = {}, []
+    for name in names:
+        match = ROUND.fullmatch(name)
+        if match:
+            found.setdefault(match['ticket'], []).append((name, match['purpose'], int(match['round'])))
+        else:
+            loose.append(name)
+    # 一个票号是另一个加连字符的前缀时，说不清哪段是用途，两张都不计，也不合票。
+    clash = {ticket for ticket in found for other in found
+             if other.startswith(ticket + '-') or ticket.startswith(other + '-')}
+    unclear = sorted(name for ticket in clash for name, _, _ in found.pop(ticket))
+    return found, loose, sorted(clash), unclear
+
+
+def budgets(current):
+    """每票最近一次设定的返工预算和起算轮次；文件只由 budget 子命令追加。"""
+    path = current / BUDGETS
+    settings = {}
+    if path.is_file():
+        for line in path.read_text(encoding='utf-8').splitlines():
+            fields = line.split('\t')
+            if len(fields) == 3 and fields[1].isdigit() and fields[2].isdigit():
+                settings[fields[0]] = (int(fields[1]), int(fields[2]))
+    return settings
+
+
+def status(rows, setting):
+    """一票的轮次、返工数和处置；show 和 record 都只用这一句。"""
+    top = max(number for _, _, number in rows)
+    rounds, since = setting if setting else (None, 1)
+    done = max(top - since, 0)
+    text = f'第 {top} 轮，' + (f'已返工 {done} 轮' if done else '未返工') + (f'（自 r{since} 起算）' if since > 1 else '')
+    if rounds is not None:
+        spent = done >= rounds
+        tail = f'预算 {rounds} 轮已用完：{STOP}' if spent else (
+            f'预算 {rounds} 轮，还剩 {rounds - done} 轮' + (f'。{STALL}' if done else ''))
+    else:
+        spent = done >= 2
+        tail = {0: '', 1: STALL, 2: f'L1/L2 默认 2 轮已用完：{STOP}。L3/L4 还剩 1 轮，{STALL}'}.get(
+            done, f'默认预算已用完（L1/L2 2 轮、L3/L4 3 轮）：{STOP}')
+    return text + ('，' + tail if tail else ''), done > 0 or spent
+
+
+def pending(ticket, setting):
+    rounds, since = setting
+    return f"票 {ticket}：还没有可统计的收据，预算 {rounds} 轮{f'，自 r{since} 起算' if since > 1 else ''}"
+
+
+def round_value(text):
+    text = text[1:] if text.startswith('r') else text
+    if not text.isdigit() or int(text) < 1:
+        raise argparse.ArgumentTypeError('需要轮次，如 r4 或 4')
+    return int(text)
+
+
+def count_value(text):
+    if not text.isdigit():
+        raise argparse.ArgumentTypeError('需要非负整数')
+    return int(text)
+
+
+def ticket_value(text):
+    if not text.strip() or any(mark in text for mark in '\t\r\n'):
+        raise argparse.ArgumentTypeError('需要单行票号')
+    return text
+
+
 def show(platform, root, current):
     """状态现查现列，不靠人抄；手写的看板只标出多久没改。"""
     board = current / 'board.md'
@@ -143,6 +220,23 @@ def show(platform, root, current):
     saved = receipts(current)
     for name, entry in saved.items():
         print(f"收据 {name}：{entry['task']} {entry['branch']}@{entry['head'][:7]}")
+    found, loose, clash, unclear = tickets(saved)
+    settings = budgets(current)
+    for ticket, rows in found.items():
+        purposes = {}
+        for _, purpose, _ in rows:
+            purposes[purpose] = purposes.get(purpose, 0) + 1
+        counts = '、'.join(f'{purpose} {count}' for purpose, count in sorted(purposes.items()))
+        print(f'票 {ticket}：{status(rows, settings.get(ticket))[0]}（{counts}）')
+    for ticket, setting in settings.items():
+        if ticket not in found:
+            print(pending(ticket, setting))
+    if clash:
+        print(f"票号 {'、'.join(clash)} 互为前缀，分不清票号和用途，不计轮次：{'、'.join(unclear)}")
+    if loose and (found or clash):
+        print(f"未按 {CONVENTION} 命名，不计轮次：{'、'.join(loose)}")
+    elif loose:
+        print(f"没有收据按 {CONVENTION} 命名，无法按票统计轮次：{'、'.join(loose)}")
     if platform != 'rex':
         return
 
@@ -190,7 +284,11 @@ def main():
     record.add_argument('--name', type=component, required=True)
     record.add_argument('--source', type=Path, help='rex 批次省略时按任务 ID 向 rex-pack 取本轮报告')
     record.add_argument('--expected-head')
-    for command in (start, commands.add_parser('show'), record):
+    budget = commands.add_parser('budget', help='记下一票的返工预算；范围变更时用 --since 指定从哪一轮起重算')
+    budget.add_argument('--ticket', type=ticket_value, required=True)
+    budget.add_argument('--rounds', type=count_value, required=True)
+    budget.add_argument('--since', type=round_value, help='从这一轮起重算返工，如 r4；省略时沿用该票上次的起点')
+    for command in (start, commands.add_parser('show'), record, budget):
         command.add_argument('batch', type=component)
     args = parser.parse_args()
     if args.repo:
@@ -229,6 +327,16 @@ def main():
     print(platform, current)
     if args.command == 'show':
         show(platform, root, current)
+    if args.command == 'budget':
+        git('check-ignore', '-q', '--', str(current), cwd=root)
+        since = args.since or budgets(current).get(args.ticket, (None, 1))[1]
+        with (current / BUDGETS).open('a', encoding='utf-8') as output:
+            output.write(f'{args.ticket}\t{args.rounds}\t{since}\n')
+        found = tickets(receipts(current))[0]
+        if args.ticket in found:
+            print(f'票 {args.ticket}：{status(found[args.ticket], (args.rounds, since))[0]}')
+        else:
+            print(pending(args.ticket, (args.rounds, since)))
     if args.command == 'record':
         git('check-ignore', '-q', '--', str(current), cwd=root)
         work = git('rev-parse', '--show-toplevel')
@@ -243,7 +351,6 @@ def main():
             sys.exit('paseo 批次需要 --source')
         if not raw.strip() or not args.task.strip():
             sys.exit('缺少原始报告或任务 ID')
-        count = 1 + sum(entry['task'] == args.task for entry in receipts(current).values())
         entry = dict(platform=platform, task=args.task, cwd=work, branch=git('branch', '--show-current'),
                      head=head, **origin, raw=raw)
         with (current / (args.name + '.json')).open('x', encoding='utf-8') as output:
@@ -253,6 +360,15 @@ def main():
             print('本轮改动:', '未知，请自己核对差异' if files is None else ', '.join(files) or '无')
         if 'round' in entry:
             close_pane(args.task, entry['round'])
+        saved = receipts(current)
+        found = tickets(saved)[0]
+        ticket = next((ticket for ticket, rows in found.items() if args.name in (row[0] for row in rows)), None)
+        if ticket is not None:
+            text, alert = status(found[ticket], budgets(current).get(ticket))
+            if alert:
+                print(f'票 {ticket}：{text}')
+            return
+        count = sum(entry['task'] == args.task for entry in saved.values())
         if count > 1:
             print(f'这是该任务收下的第 {count} 份报告。还没收拢就先查历次修复共同依赖的前提，再决定改设计、换人或按授权拆出。')
 
